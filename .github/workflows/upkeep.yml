@@ -1,0 +1,28 @@
+name: upkeep
+
+# Renovate and release-please, run as the dvjn-upkeep app by dvjn/upkeep.
+on:
+  schedule:
+    # Fridays at 18:00 IST
+    - cron: "30 12 * * 5"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: renovate
+    if: github.event_name != 'push'
+    uses: dvjn/upkeep/.github/workflows/renovate.yml@91fd8a8988a0e08a128593793b62326539752409 # v1.0.0
+    secrets:
+      UPKEEP_APP_PRIVATE_KEY: ${{ secrets.UPKEEP_APP_PRIVATE_KEY }}
+
+  release-please:
+    name: release-please
+    if: github.event_name != 'schedule'
+    uses: dvjn/upkeep/.github/workflows/release-please.yml@91fd8a8988a0e08a128593793b62326539752409 # v1.0.0
+    secrets:
+      UPKEEP_APP_PRIVATE_KEY: ${{ secrets.UPKEEP_APP_PRIVATE_KEY }}
