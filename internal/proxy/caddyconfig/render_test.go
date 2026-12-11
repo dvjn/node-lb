@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -226,33 +227,191 @@ func goldenScenarios(t *testing.T) map[string]gatewayapi.Snapshot {
 	}
 }
 
+var crowdSecGoldens = map[string]struct {
+	scenario string
+	crowdSec CrowdSec
+}{
+	"crowdsec-one-group": {"groups-isolated", CrowdSec{APIURL: "http://crowdsec.crowdsec:8080",
+		APIKey: "{env.CROWDSEC_API_KEY}", Groups: []string{"internal"}}},
+	"crowdsec-appsec": {"http-https-redirect", CrowdSec{APIURL: "http://crowdsec.crowdsec:8080",
+		APIKey: "{env.NODE_LB_PROXY_CROWDSEC_API_KEY}", PullInterval: 15 * time.Second, AppSecURL: "http://crowdsec-appsec.crowdsec:7422", Groups: []string{"default"}}},
+}
+
 func TestRenderGolden(t *testing.T) {
-	for name, snapshot := range goldenScenarios(t) {
+	scenarios := goldenScenarios(t)
+	for name, snapshot := range scenarios {
 		t.Run(name, func(t *testing.T) {
 			m, ports := scenario(t, snapshot)
-			got, err := Render(m, ports, "/var/lib/node-lb-proxy")
+			got, err := Render(m, ports, Options{DataDir: "/var/lib/node-lb-proxy"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			var indented bytes.Buffer
-			if err := json.Indent(&indented, got, "", "  "); err != nil {
+			checkGolden(t, name, got)
+		})
+	}
+	for name, golden := range crowdSecGoldens {
+		t.Run(name, func(t *testing.T) {
+			m, ports := scenario(t, scenarios[golden.scenario])
+			got, err := Render(m, ports, Options{DataDir: "/var/lib/node-lb-proxy", CrowdSec: &golden.crowdSec})
+			if err != nil {
 				t.Fatal(err)
 			}
-			indented.WriteByte('\n')
-			path := filepath.Join("testdata", name+".json")
-			if *update {
-				if err := os.WriteFile(path, indented.Bytes(), 0o644); err != nil {
-					t.Fatal(err)
+			checkGolden(t, name, got)
+		})
+	}
+}
+
+func checkGolden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, got, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	indented.WriteByte('\n')
+	path := filepath.Join("testdata", name+".json")
+	if *update {
+		if err := os.WriteFile(path, indented.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run with -update to create it)", err)
+	}
+	if !bytes.Equal(indented.Bytes(), want) {
+		t.Errorf("render differs from %s (run with -update to accept):\n%s", path, indented.String())
+	}
+}
+
+// Invariant: the bouncer changes nothing but its own app and a first route
+// on the protected groups' servers.
+func TestRenderBouncesOnlyProtectedGroups(t *testing.T) {
+	for name, snapshot := range goldenScenarios(t) {
+		for _, appSec := range []string{"", "http://appsec:7422"} {
+			m, ports := scenario(t, snapshot)
+			plainRaw, err := Render(m, ports, Options{DataDir: "/data"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cs := &CrowdSec{APIURL: "http://lapi:8080", APIKey: "{env.KEY}", AppSecURL: appSec, Groups: []string{"internal", "absent"}}
+			bouncedRaw, err := Render(m, ports, Options{DataDir: "/data", CrowdSec: cs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var plain, bounced map[string]any
+			json.Unmarshal(plainRaw, &plain)
+			json.Unmarshal(bouncedRaw, &bounced)
+
+			apps := bounced["apps"].(map[string]any)
+			app, _ := json.Marshal(apps["crowdsec"])
+			wantApp := `{"api_key":"{env.KEY}","api_url":"http://lapi:8080","appsec_fail_open":true,"enable_hard_fails":false,"enable_streaming":true}`
+			if appSec != "" {
+				wantApp = `{"api_key":"{env.KEY}","api_url":"http://lapi:8080","appsec_fail_open":true,"appsec_max_body_bytes":1048576,"appsec_url":"http://appsec:7422","enable_hard_fails":false,"enable_streaming":true}`
+			}
+			if string(app) != wantApp {
+				t.Errorf("%s: crowdsec app = %s, want %s", name, app, wantApp)
+			}
+			delete(apps, "crowdsec")
+
+			wantHandlers := []any{map[string]any{"handler": "crowdsec"}}
+			if appSec != "" {
+				wantHandlers = append(wantHandlers, map[string]any{"handler": "appsec"})
+			}
+			servers := apps["http"].(map[string]any)["servers"].(map[string]any)
+			for serverName, rawServer := range servers {
+				if !strings.HasPrefix(serverName, "internal:") {
+					continue
+				}
+				srv := rawServer.(map[string]any)
+				routes := srv["routes"].([]any)
+				if first, _ := json.Marshal(routes[0]); !reflect.DeepEqual(routes[0], map[string]any{"handle": wantHandlers}) {
+					t.Errorf("%s/%s: first route %s, want the bouncer", name, serverName, first)
+				}
+				srv["routes"] = routes[1:]
+			}
+			if !reflect.DeepEqual(plain, bounced) {
+				t.Errorf("%s: the bouncer changed more than the protected servers' first route:\n%s\n%s", name, plainRaw, bouncedRaw)
+			}
+
+			for serverName, rawServer := range unprotectedServers(t, bouncedRaw) {
+				if want := unprotectedServers(t, plainRaw)[serverName]; !bytes.Equal(rawServer, want) {
+					t.Errorf("%s/%s: an unprotected server's bytes changed", name, serverName)
 				}
 			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("%v (run with -update to create it)", err)
+		}
+	}
+}
+
+func unprotectedServers(t *testing.T, raw []byte) map[string]json.RawMessage {
+	t.Helper()
+	var cfg decoded
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	servers := map[string]json.RawMessage{}
+	for name, server := range cfg.Apps.HTTP.Servers {
+		if !strings.HasPrefix(name, "internal:") {
+			servers[name] = server
+		}
+	}
+	if len(servers) == 0 {
+		t.Fatal("no unprotected servers to compare")
+	}
+	return servers
+}
+
+func TestUnservedProtectedGroups(t *testing.T) {
+	m, ports := scenario(t, goldenScenarios(t)["groups-isolated"])
+	delete(ports, "internal")
+	cs := &CrowdSec{Groups: []string{"pubic", "default", "internal", "pubic"}}
+	if got := UnservedProtectedGroups(m, ports, cs); !slices.Equal(got, []string{"internal", "pubic"}) {
+		t.Errorf("unserved = %v, want internal (unpublished) and pubic (unknown)", got)
+	}
+	if got := UnservedProtectedGroups(m, ports, nil); got != nil {
+		t.Errorf("unserved without CrowdSec = %v", got)
+	}
+}
+
+// Invariant: every server writes its access log to stdout as JSON under a
+// logger named after its group and port, apart from Caddy's own logs.
+func TestRenderLogsEveryRequest(t *testing.T) {
+	for name, snapshot := range goldenScenarios(t) {
+		m, ports := scenario(t, snapshot)
+		raw, err := Render(m, ports, Options{DataDir: "/data"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Logging struct {
+				Logs map[string]json.RawMessage `json:"logs"`
+			} `json:"logging"`
+			Apps struct {
+				HTTP struct {
+					Servers map[string]struct {
+						Logs struct {
+							DefaultLoggerName string `json:"default_logger_name"`
+						} `json:"logs"`
+					} `json:"servers"`
+				} `json:"http"`
+			} `json:"apps"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(cfg.Logging.Logs["access"]); got != `{"writer":{"output":"stdout"},"encoder":{"format":"json"},"include":["http.log.access"]}` {
+			t.Errorf("%s: access log = %s", name, got)
+		}
+		if got := string(cfg.Logging.Logs["default"]); got != `{"exclude":["http.log.access"]}` {
+			t.Errorf("%s: default log = %s, want Caddy's own logs unchanged and without access logs", name, got)
+		}
+		if len(cfg.Apps.HTTP.Servers) == 0 {
+			t.Fatalf("%s: no servers", name)
+		}
+		for serverName, srv := range cfg.Apps.HTTP.Servers {
+			if srv.Logs.DefaultLoggerName != serverName {
+				t.Errorf("%s/%s: access logger %q, want the server name", name, serverName, srv.Logs.DefaultLoggerName)
 			}
-			if !bytes.Equal(indented.Bytes(), want) {
-				t.Errorf("render differs from %s (run with -update to accept):\n%s", path, indented.String())
-			}
-		})
+		}
 	}
 }
 
@@ -289,7 +448,7 @@ type decodedServer struct {
 func TestRenderKeepsCaddyPassive(t *testing.T) {
 	for name, snapshot := range goldenScenarios(t) {
 		m, ports := scenario(t, snapshot)
-		raw, err := Render(m, ports, "/data")
+		raw, err := Render(m, ports, Options{DataDir: "/data"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,7 +483,7 @@ func TestRenderKeepsCaddyPassive(t *testing.T) {
 // Gateways and select only that group's certificates.
 func TestRenderIsolatesGroups(t *testing.T) {
 	m, ports := scenario(t, goldenScenarios(t)["groups-isolated"])
-	raw, err := Render(m, ports, "/data")
+	raw, err := Render(m, ports, Options{DataDir: "/data"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +524,7 @@ func TestRenderIsolatesGroups(t *testing.T) {
 func TestRenderRejectsADuplicateInternalPort(t *testing.T) {
 	m, ports := scenario(t, goldenScenarios(t)["groups-isolated"])
 	ports["internal"][443] = ports["default"][443]
-	if _, err := Render(m, ports, "/data"); err == nil {
+	if _, err := Render(m, ports, Options{DataDir: "/data"}); err == nil {
 		t.Fatal("two groups on one internal port rendered without error")
 	}
 }
@@ -373,7 +532,7 @@ func TestRenderRejectsADuplicateInternalPort(t *testing.T) {
 func TestRenderServesOnlyPublishedPorts(t *testing.T) {
 	m, ports := scenario(t, goldenScenarios(t)["groups-isolated"])
 	delete(ports, "internal")
-	raw, err := Render(m, ports, "/data")
+	raw, err := Render(m, ports, Options{DataDir: "/data"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +549,7 @@ func TestRenderServesOnlyPublishedPorts(t *testing.T) {
 func TestRenderIsDeterministic(t *testing.T) {
 	for name, snapshot := range goldenScenarios(t) {
 		m, ports := scenario(t, snapshot)
-		first, _ := Render(m, ports, "/data")
+		first, _ := Render(m, ports, Options{DataDir: "/data"})
 
 		reversed := snapshot
 		reversed.Gateways = slices.Clone(snapshot.Gateways)
@@ -400,7 +559,7 @@ func TestRenderIsDeterministic(t *testing.T) {
 		reversed.EndpointSlices = slices.Clone(snapshot.EndpointSlices)
 		slices.Reverse(reversed.EndpointSlices)
 		m2, ports2 := scenario(t, reversed)
-		second, _ := Render(m2, ports2, "/data")
+		second, _ := Render(m2, ports2, Options{DataDir: "/data"})
 		if !bytes.Equal(first, second) {
 			t.Errorf("%s: output depends on input order", name)
 		}
@@ -465,7 +624,7 @@ func TestRenderRefusesAServerItCannotServe(t *testing.T) {
 		"HTTPS without a cert": {Port: 80, Protocol: proxy.HTTPS, Hosts: []proxy.Host{{Hostname: "a.example"}}},
 	} {
 		plan := proxy.Plan{Groups: []proxy.Group{{Name: "default", Servers: []proxy.Server{server}}}}
-		if _, err := Render(plan, ports, "/data"); err == nil {
+		if _, err := Render(plan, ports, Options{DataDir: "/data"}); err == nil {
 			t.Errorf("%s: rendered without error", name)
 		}
 	}

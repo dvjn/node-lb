@@ -23,6 +23,7 @@ import (
 
 	"github.com/dvjn/node-lb/internal/proxy"
 	"github.com/dvjn/node-lb/internal/proxy/caddy"
+	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 	"github.com/dvjn/node-lb/internal/proxy/gatewayapi"
 	"github.com/dvjn/node-lb/internal/proxy/gatewayapi/cluster"
 	"github.com/dvjn/node-lb/internal/proxy/serve"
@@ -32,6 +33,11 @@ func main() {
 	controllerName := flag.String("controller-name", string(gatewayapi.DefaultControllerName), "serve GatewayClasses whose spec.controllerName matches this value; set the same value on the controller")
 	loadBalancerClass := flag.String("loadbalancer-class", "", "deprecated and ignored: the controller's -loadbalancer-class sets the group Services' class")
 	dataDir := flag.String("data-dir", "/var/lib/node-lb-proxy", "directory for Caddy's storage")
+	var bouncer crowdSecFlags
+	flag.StringVar(&bouncer.lapiURL, "crowdsec-lapi-url", "", "CrowdSec local API URL; set it with -crowdsec-groups to bounce those groups' requests")
+	flag.StringVar(&bouncer.appSecURL, "crowdsec-appsec-url", "", "CrowdSec AppSec component URL; when set, protected groups also check every request with AppSec")
+	flag.StringVar(&bouncer.groups, "crowdsec-groups", "", "comma-separated node-lb groups whose requests CrowdSec bounces")
+	flag.StringVar(&bouncer.apiKeyFile, "crowdsec-api-key-file", "", "file holding the CrowdSec bouncer API key; without it the key is read from $"+crowdSecAPIKeyEnv)
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
@@ -46,6 +52,20 @@ func main() {
 		// Never guess where the group Services live.
 		logger.Error(errors.New("POD_NAMESPACE environment variable is not set"), "unable to start proxy")
 		os.Exit(1)
+	}
+
+	crowdSec, crowdSecKey, err := bouncer.options(os.Getenv, os.ReadFile)
+	if err != nil {
+		logger.Error(err, "invalid CrowdSec configuration")
+		os.Exit(1)
+	}
+	if crowdSec != nil {
+		if err := os.Setenv(crowdSecLoadedKeyEnv, crowdSecKey); err != nil {
+			logger.Error(err, "unable to hand the CrowdSec API key to Caddy")
+			os.Exit(1)
+		}
+		logger.Info("CrowdSec bouncer enabled", "lapiURL", crowdSec.APIURL, "appSecURL", crowdSec.AppSecURL,
+			"groups", crowdSec.Groups, "apiKey", bouncer.keySource())
 	}
 
 	restConfig := ctrl.GetConfigOrDie()
@@ -89,7 +109,7 @@ func main() {
 		Loader:  caddyRuntime,
 		Options: gatewayapi.Options{ControllerName: gatewayv1.GatewayController(*controllerName)},
 		Proxy:   proxy.Options{Namespace: namespace},
-		DataDir: *dataDir,
+		Caddy:   caddyconfig.Options{DataDir: *dataDir, CrowdSec: crowdSec},
 	}
 	if err := server.SetupWithManager(manager); err != nil {
 		logger.Error(err, "unable to set up serve reconciler")

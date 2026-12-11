@@ -27,7 +27,10 @@ type Reconciler struct {
 	Loader  Loader
 	Options gatewayapi.Options
 	Proxy   proxy.Options
-	DataDir string
+	Caddy   caddyconfig.Options
+
+	// unserved holds the protected groups last reported as unserved.
+	unserved map[string]bool
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
@@ -36,14 +39,29 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 		return ctrl.Result{}, err
 	}
 	plan := gatewayapi.Resolve(snapshot, r.Options).Plan()
-	config, err := caddyconfig.Render(plan, proxy.ServedPorts(plan, snapshot.Services, r.Proxy), r.DataDir)
+	ports := proxy.ServedPorts(plan, snapshot.Services, r.Proxy)
+	config, err := caddyconfig.Render(plan, ports, r.Caddy)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("rendering Caddy config: %w", err)
 	}
 	if err := r.Loader.Load(config); err != nil {
 		return ctrl.Result{}, fmt.Errorf("loading Caddy config: %w", err)
 	}
+	r.reportUnserved(ctx, caddyconfig.UnservedProtectedGroups(plan, ports, r.Caddy.CrowdSec))
 	return ctrl.Result{}, nil
+}
+
+// reportUnserved logs a protected group once each time it stops being
+// served, so a misspelt -crowdsec-groups entry shows.
+func (r *Reconciler) reportUnserved(ctx context.Context, groups []string) {
+	now := map[string]bool{}
+	for _, group := range groups {
+		now[group] = true
+		if !r.unserved[group] {
+			ctrl.LoggerFrom(ctx).Info("warning: a CrowdSec-protected group serves no listener; check -crowdsec-groups", "group", group)
+		}
+	}
+	r.unserved = now
 }
 
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {

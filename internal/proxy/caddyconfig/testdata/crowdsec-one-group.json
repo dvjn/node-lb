@@ -1,0 +1,275 @@
+{
+  "admin": {
+    "disabled": true,
+    "config": {
+      "persist": false
+    }
+  },
+  "logging": {
+    "logs": {
+      "access": {
+        "writer": {
+          "output": "stdout"
+        },
+        "encoder": {
+          "format": "json"
+        },
+        "include": [
+          "http.log.access"
+        ]
+      },
+      "default": {
+        "exclude": [
+          "http.log.access"
+        ]
+      }
+    }
+  },
+  "storage": {
+    "module": "file_system",
+    "root": "/var/lib/node-lb-proxy"
+  },
+  "apps": {
+    "http": {
+      "grace_period": "10s",
+      "servers": {
+        "default:443": {
+          "listen": [
+            ":10544"
+          ],
+          "protocols": [
+            "h1",
+            "h2"
+          ],
+          "automatic_https": {
+            "disable": true
+          },
+          "strict_sni_host": true,
+          "tls_connection_policies": [
+            {
+              "certificate_selection": {
+                "any_tag": [
+                  "apps/a/https"
+                ]
+              }
+            }
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "same.example"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "host": [
+                            "same.example"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "10.0.0.1:8080"
+                            },
+                            {
+                              "dial": "10.0.0.2:8080"
+                            }
+                          ],
+                          "load_balancing": {
+                            "selection_policy": {
+                              "policy": "round_robin"
+                            },
+                            "retries": 2
+                          },
+                          "health_checks": {
+                            "passive": {
+                              "fail_duration": "10s",
+                              "max_fails": 1
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "keep_alive": {
+                              "idle_timeout": "5s"
+                            }
+                          }
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404
+                }
+              ]
+            }
+          ],
+          "logs": {
+            "default_logger_name": "default:443"
+          }
+        },
+        "internal:443": {
+          "listen": [
+            ":15818"
+          ],
+          "protocols": [
+            "h1",
+            "h2"
+          ],
+          "automatic_https": {
+            "disable": true
+          },
+          "strict_sni_host": true,
+          "tls_connection_policies": [
+            {
+              "certificate_selection": {
+                "any_tag": [
+                  "apps/b/https"
+                ]
+              }
+            }
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "crowdsec"
+                }
+              ]
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "same.example"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "host": [
+                            "same.example"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "10.0.1.1:8080"
+                            }
+                          ],
+                          "load_balancing": {
+                            "selection_policy": {
+                              "policy": "round_robin"
+                            },
+                            "retries": 2
+                          },
+                          "health_checks": {
+                            "passive": {
+                              "fail_duration": "10s",
+                              "max_fails": 1
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "keep_alive": {
+                              "idle_timeout": "5s"
+                            }
+                          }
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404
+                }
+              ]
+            }
+          ],
+          "logs": {
+            "default_logger_name": "internal:443"
+          }
+        }
+      }
+    },
+    "tls": {
+      "certificates": {
+        "load_pem": [
+          {
+            "certificate": "CERT apps/a/https",
+            "key": "KEY apps/a/https",
+            "tags": [
+              "apps/a/https"
+            ]
+          },
+          {
+            "certificate": "CERT apps/b/https",
+            "key": "KEY apps/b/https",
+            "tags": [
+              "apps/b/https"
+            ]
+          }
+        ]
+      },
+      "disable_ocsp_stapling": true,
+      "disable_storage_check": true,
+      "disable_storage_clean": true
+    },
+    "crowdsec": {
+      "api_url": "http://crowdsec.crowdsec:8080",
+      "api_key": "{env.CROWDSEC_API_KEY}",
+      "enable_streaming": true,
+      "enable_hard_fails": false,
+      "appsec_fail_open": true
+    }
+  }
+}

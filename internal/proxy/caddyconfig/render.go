@@ -17,25 +17,82 @@ import (
 // reloads.
 const GracePeriod = 10 * time.Second
 
+// AccessLogger names the loggers of the access logs; each server logs as
+// AccessLogger.<group>:<port>.
+const AccessLogger = "http.log.access"
+
+type Options struct {
+	// DataDir is Caddy's storage.
+	DataDir string
+	// CrowdSec, when set, bounces requests to some groups.
+	CrowdSec *CrowdSec
+}
+
+// CrowdSec runs a CrowdSec bouncer in front of every route of Groups. It
+// fails open: while the LAPI or the AppSec component is unreachable,
+// requests are served.
+type CrowdSec struct {
+	APIURL string
+	// APIKey is the bouncer key, or a Caddy placeholder such as {env.NAME}
+	// that Caddy replaces when it loads the config.
+	APIKey string
+	// AppSecURL, when set, also sends every request to the AppSec component,
+	// with at most AppSecMaxBodyBytes of its body.
+	AppSecURL string
+	Groups    []string
+	// PullInterval is how often the bouncer pulls new decisions; zero keeps
+	// the bouncer's default of 60s.
+	PullInterval time.Duration
+}
+
+// AppSecMaxBodyBytes caps the request body the bouncer buffers for AppSec;
+// the rest of the body streams to the backend unchecked.
+const AppSecMaxBodyBytes = 1 << 20
+
 // Render builds the Caddy config for the served servers of every group.
 // Each (group, listener port) pair becomes one Caddy server on its internal
 // port, so routes and certificates never cross groups.
-func Render(plan proxy.Plan, ports proxy.PortMap, dataDir string) ([]byte, error) {
+func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) {
 	cfg := config{
-		Admin:   admin{Disabled: true, Config: adminConfig{Persist: false}},
-		Storage: storage{Module: "file_system", Root: dataDir},
+		Admin: admin{Disabled: true, Config: adminConfig{Persist: false}},
+		Logging: logging{Logs: map[string]logConfig{
+			"default": {Exclude: []string{AccessLogger}},
+			"access": {
+				Writer:  &logModule{Output: "stdout"},
+				Encoder: &logModule{Format: "json"},
+				Include: []string{AccessLogger},
+			},
+		}},
+		Storage: storage{Module: "file_system", Root: opts.DataDir},
 		Apps: apps{
 			HTTP: httpApp{GracePeriod: GracePeriod.String(), Servers: map[string]*server{}},
 			TLS:  tlsApp{DisableOCSPStapling: true, DisableStorageCheck: true, DisableStorageClean: true},
 		},
+	}
+	if cs := opts.CrowdSec; cs != nil {
+		app := &crowdSecApp{
+			APIURL:          cs.APIURL,
+			APIKey:          cs.APIKey,
+			AppSecURL:       cs.AppSecURL,
+			EnableStreaming: true,
+			EnableHardFails: false,
+			AppSecFailOpen:  true,
+		}
+		if cs.PullInterval > 0 {
+			app.TickerInterval = cs.PullInterval.String()
+		}
+		if cs.AppSecURL != "" {
+			app.AppSecMaxBody = AppSecMaxBodyBytes
+		}
+		cfg.Apps.CrowdSec = app
 	}
 
 	var pems []pemCertificate
 	listening := map[int32]string{}
 	for _, group := range plan.Groups {
 		for _, planned := range group.Servers {
-			internal, published := ports[group.Name][planned.Port]
-			if !published || len(planned.Hosts) == 0 {
+			internal, served := servedPort(group, planned, ports)
+			if !served {
 				continue
 			}
 			name := fmt.Sprintf("%s:%d", group.Name, planned.Port)
@@ -46,6 +103,10 @@ func Render(plan proxy.Plan, ports proxy.PortMap, dataDir string) ([]byte, error
 			srv, err := renderServer(planned, internal)
 			if err != nil {
 				return nil, fmt.Errorf("server %s: %w", name, err)
+			}
+			srv.Logs = serverLogs{DefaultLoggerName: name}
+			if cs := opts.CrowdSec; cs != nil && slices.Contains(cs.Groups, group.Name) {
+				srv.Routes = append([]route{bouncer(cs)}, srv.Routes...)
 			}
 			cfg.Apps.HTTP.Servers[name] = srv
 			for _, host := range planned.Hosts {
@@ -64,6 +125,36 @@ func Render(plan proxy.Plan, ports proxy.PortMap, dataDir string) ([]byte, error
 		cfg.Apps.TLS.Certificates = &certificates{LoadPEM: pems}
 	}
 	return json.Marshal(cfg)
+}
+
+// servedPort returns the internal port of a server Render serves.
+func servedPort(group proxy.Group, planned proxy.Server, ports proxy.PortMap) (int32, bool) {
+	internal, published := ports[group.Name][planned.Port]
+	return internal, published && len(planned.Hosts) > 0
+}
+
+// UnservedProtectedGroups lists, sorted, the groups of cs with no server that
+// Render serves; their requests reach no bouncer because none are served.
+func UnservedProtectedGroups(plan proxy.Plan, ports proxy.PortMap, cs *CrowdSec) []string {
+	if cs == nil {
+		return nil
+	}
+	served := map[string]bool{}
+	for _, group := range plan.Groups {
+		for _, planned := range group.Servers {
+			if _, ok := servedPort(group, planned, ports); ok {
+				served[group.Name] = true
+			}
+		}
+	}
+	var unserved []string
+	for _, name := range cs.Groups {
+		if !served[name] && !slices.Contains(unserved, name) {
+			unserved = append(unserved, name)
+		}
+	}
+	slices.Sort(unserved)
+	return unserved
 }
 
 func renderServer(planned proxy.Server, internal int32) (*server, error) {
@@ -163,6 +254,15 @@ func actionHandler(action proxy.Action, planned proxy.Server) handler {
 		h.LoadBalancing.SelectionPolicy.Policy = "weighted_round_robin"
 	}
 	return h
+}
+
+// bouncer matches every request and passes on the ones CrowdSec allows.
+func bouncer(cs *CrowdSec) route {
+	r := route{Handle: []handler{{Handler: "crowdsec"}}}
+	if cs.AppSecURL != "" {
+		r.Handle = append(r.Handle, handler{Handler: "appsec"})
+	}
+	return r
 }
 
 func notFound() route {

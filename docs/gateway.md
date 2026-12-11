@@ -191,6 +191,12 @@ Backends that are missing, in another namespace or not a Service are left out,
 and the route reports `ResolvedRefs=False`. A rule with no ready endpoint left
 answers 500.
 
+## Access logs and CrowdSec
+
+The proxy pods log every request as JSON to standard output, and can refuse
+clients that CrowdSec bans on chosen groups. See
+[Access logs and CrowdSec](crowdsec.md).
+
 ## Status
 
 - GatewayClass: `Accepted=True`. A `parametersRef` is refused with

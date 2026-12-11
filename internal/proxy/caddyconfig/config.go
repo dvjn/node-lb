@@ -3,6 +3,7 @@ package caddyconfig
 
 type config struct {
 	Admin   admin   `json:"admin"`
+	Logging logging `json:"logging"`
 	Storage storage `json:"storage"`
 	Apps    apps    `json:"apps"`
 }
@@ -16,14 +17,42 @@ type adminConfig struct {
 	Persist bool `json:"persist"`
 }
 
+type logging struct {
+	Logs map[string]logConfig `json:"logs"`
+}
+
+type logConfig struct {
+	Writer  *logModule `json:"writer,omitempty"`
+	Encoder *logModule `json:"encoder,omitempty"`
+	Include []string   `json:"include,omitempty"`
+	Exclude []string   `json:"exclude,omitempty"`
+}
+
+type logModule struct {
+	Output string `json:"output,omitempty"`
+	Format string `json:"format,omitempty"`
+}
+
 type storage struct {
 	Module string `json:"module"`
 	Root   string `json:"root"`
 }
 
 type apps struct {
-	HTTP httpApp `json:"http"`
-	TLS  tlsApp  `json:"tls"`
+	HTTP     httpApp      `json:"http"`
+	TLS      tlsApp       `json:"tls"`
+	CrowdSec *crowdSecApp `json:"crowdsec,omitempty"`
+}
+
+type crowdSecApp struct {
+	APIURL          string `json:"api_url"`
+	APIKey          string `json:"api_key"`
+	TickerInterval  string `json:"ticker_interval,omitempty"`
+	AppSecURL       string `json:"appsec_url,omitempty"`
+	AppSecMaxBody   int    `json:"appsec_max_body_bytes,omitempty"`
+	EnableStreaming bool   `json:"enable_streaming"`
+	EnableHardFails bool   `json:"enable_hard_fails"`
+	AppSecFailOpen  bool   `json:"appsec_fail_open"`
 }
 
 type httpApp struct {
@@ -38,6 +67,11 @@ type server struct {
 	StrictSNIHost         bool        `json:"strict_sni_host,omitempty"`
 	TLSConnectionPolicies []tlsPolicy `json:"tls_connection_policies,omitempty"`
 	Routes                []route     `json:"routes"`
+	Logs                  serverLogs  `json:"logs"`
+}
+
+type serverLogs struct {
+	DefaultLoggerName string `json:"default_logger_name"`
 }
 
 type autoHTTPS struct {
@@ -69,7 +103,8 @@ type regexpMatcher struct {
 }
 
 // handler holds the fields of the subroute, static_response and
-// reverse_proxy handlers; each renders only its own.
+// reverse_proxy handlers; each renders only its own. The crowdsec and
+// appsec handlers have no fields.
 type handler struct {
 	Handler string `json:"handler"`
 

@@ -5,6 +5,26 @@
       "persist": false
     }
   },
+  "logging": {
+    "logs": {
+      "access": {
+        "writer": {
+          "output": "stdout"
+        },
+        "encoder": {
+          "format": "json"
+        },
+        "include": [
+          "http.log.access"
+        ]
+      },
+      "default": {
+        "exclude": [
+          "http.log.access"
+        ]
+      }
+    }
+  },
   "storage": {
     "module": "file_system",
     "root": "/var/lib/node-lb-proxy"
@@ -109,7 +129,10 @@
                 }
               ]
             }
-          ]
+          ],
+          "logs": {
+            "default_logger_name": "default:443"
+          }
         },
         "internal:443": {
           "listen": [
@@ -204,7 +227,10 @@
                 }
               ]
             }
-          ]
+          ],
+          "logs": {
+            "default_logger_name": "internal:443"
+          }
         }
       }
     },

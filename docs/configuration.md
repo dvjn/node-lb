@@ -134,7 +134,13 @@ The controller takes:
 - `-controller-name`: the GatewayClass `spec.controllerName` to manage,
   `node-lb.dvjn.dev/gateway` by default. Set the same value on the proxy.
 
-The forwarder takes `-loadbalancer-class`. The proxy takes `-controller-name` and
-`-data-dir`, the directory for Caddy's storage. The proxy's
-`-loadbalancer-class` is ignored and will be removed; set the class on the
-controller.
+The forwarder takes `-loadbalancer-class`. The proxy takes:
+
+- `-controller-name`, as on the controller.
+- `-data-dir`: the directory for Caddy's storage.
+- `-crowdsec-lapi-url`, `-crowdsec-groups`, `-crowdsec-appsec-url` and
+  `-crowdsec-api-key-file`: the CrowdSec bouncer, off by default. See
+  [Access logs and CrowdSec](crowdsec.md).
+
+The proxy's `-loadbalancer-class` is ignored and will be removed; set the class
+on the controller.

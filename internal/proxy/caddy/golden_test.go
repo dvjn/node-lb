@@ -42,6 +42,12 @@ func TestGoldenConfigsPassCaddyValidation(t *testing.T) {
 					}
 				}
 			}
+			// Goldens name the bouncer key by placeholder; Caddy refuses an empty key.
+			if apps, ok := doc["apps"].(map[string]any); ok {
+				if crowdsec, ok := apps["crowdsec"].(map[string]any); ok {
+					crowdsec["api_key"] = "golden-key"
+				}
+			}
 			doc["storage"].(map[string]any)["root"] = t.TempDir()
 			raw, err = json.Marshal(doc)
 			if err != nil {

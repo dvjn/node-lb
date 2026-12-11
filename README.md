@@ -29,6 +29,7 @@ the [Gateway API guide](docs/gateway.md) for HTTP and HTTPS routing.
 
 - [Configuration](docs/configuration.md)
 - [Gateway API](docs/gateway.md)
+- [Access logs and CrowdSec](docs/crowdsec.md)
 - [Operations](docs/operations.md)
 
 ## Development

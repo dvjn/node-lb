@@ -406,6 +406,8 @@ spec:
           # Pin a released digest for production.
           image: ghcr.io/dvjn/node-lb:edge
           command: ["proxy"]
+          # Refuse clients CrowdSec bans on chosen groups; see docs/crowdsec.md.
+          # args: ["-crowdsec-lapi-url", "http://crowdsec-service.crowdsec:8080", "-crowdsec-groups", "public"]
           env:
             - name: POD_NAMESPACE
               valueFrom:

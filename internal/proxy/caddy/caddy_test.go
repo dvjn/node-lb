@@ -83,6 +83,38 @@ type fixture struct {
 	upstreams []string
 	secrets   map[string]corev1.Secret
 	ports     map[string]int32
+	crowdsec  *caddyconfig.CrowdSec
+}
+
+// newFixture isolates Caddy's home and starts two upstreams that echo their
+// name and the request host.
+func newFixture(t *testing.T) (f *fixture, home, dataDir string) {
+	t.Helper()
+	home, dataDir = t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", home+"/data")
+	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("XDG_CACHE_HOME", home+"/cache")
+	t.Chdir(home)
+
+	f = &fixture{t: t, secrets: map[string]corev1.Secret{}, ports: map[string]int32{}}
+	for i := range 2 {
+		name := fmt.Sprintf("up%d", i+1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n, _ := io.Copy(io.Discard, r.Body)
+			fmt.Fprintf(w, "%s %s %d", name, r.Host, n)
+		}))
+		t.Cleanup(server.Close)
+		f.upstreams = append(f.upstreams, strings.TrimPrefix(server.URL, "http://"))
+	}
+	for _, name := range []string{"a-http", "a-https", "b-http", "b-https"} {
+		f.ports[name] = freePort(t)
+	}
+	f.setCertificate("a-tls", "a.example", 1)
+	f.setCertificate("b-tls", "b.example", 2)
+	f.setCertificate("wild-tls", "*.wild.example", 3)
+	f.setCertificate("c-tls", "c.example", 4)
+	return f, home, dataDir
 }
 
 func freePort(t *testing.T) int32 {
@@ -209,7 +241,7 @@ func (f *fixture) render(dataDir string) []byte {
 		"default":  {80: f.ports["a-http"], 443: f.ports["a-https"]},
 		"internal": {80: f.ports["b-http"], 443: f.ports["b-https"]},
 	}
-	cfg, err := caddyconfig.Render(m.Plan(), ports, dataDir)
+	cfg, err := caddyconfig.Render(m.Plan(), ports, caddyconfig.Options{DataDir: dataDir, CrowdSec: f.crowdsec})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -243,29 +275,7 @@ func TestEmbeddedCaddy(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts the embedded Caddy")
 	}
-	home, dataDir := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", home+"/data")
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
-	t.Setenv("XDG_CACHE_HOME", home+"/cache")
-	t.Chdir(home)
-
-	f := &fixture{t: t, secrets: map[string]corev1.Secret{}, ports: map[string]int32{}}
-	for i := range 2 {
-		name := fmt.Sprintf("up%d", i+1)
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprintf(w, "%s %s", name, r.Host)
-		}))
-		defer server.Close()
-		f.upstreams = append(f.upstreams, strings.TrimPrefix(server.URL, "http://"))
-	}
-	for _, name := range []string{"a-http", "a-https", "b-http", "b-https"} {
-		f.ports[name] = freePort(t)
-	}
-	f.setCertificate("a-tls", "a.example", 1)
-	f.setCertificate("b-tls", "b.example", 2)
-	f.setCertificate("wild-tls", "*.wild.example", 3)
-	f.setCertificate("c-tls", "c.example", 4)
+	f, home, dataDir := newFixture(t)
 
 	c := &Runtime{}
 	defer func() {

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
+	"github.com/go-logr/logr/funcr"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +25,7 @@ import (
 	"github.com/dvjn/node-lb/internal/domain"
 	"github.com/dvjn/node-lb/internal/endpoints"
 	"github.com/dvjn/node-lb/internal/proxy"
+	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 	"github.com/dvjn/node-lb/internal/proxy/gatewayapi"
 )
 
@@ -141,7 +144,7 @@ func TestServeLoadsTheRenderedConfigWithoutWriting(t *testing.T) {
 	c := newClient(t, w, append(objects(), groupService)...)
 
 	loader := &recordingLoader{}
-	serve := &Reconciler{Client: c, Loader: loader, Options: options, Proxy: proxyOptions, DataDir: "/data"}
+	serve := &Reconciler{Client: c, Loader: loader, Options: options, Proxy: proxyOptions, Caddy: caddyconfig.Options{DataDir: "/data"}}
 	if _, err := serve.Reconcile(context.Background(), ctrl.Request{}); err != nil {
 		t.Fatal(err)
 	}
@@ -157,12 +160,34 @@ func TestServeLoadsTheRenderedConfigWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestServeReportsAnUnservedProtectedGroupOnce(t *testing.T) {
+	groupService := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: proxyOptions.Namespace, Name: proxy.ServiceName("public"),
+			Labels: map[string]string{proxy.ManagedByLabel: proxy.ManagedByValue}},
+		Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Ports: []corev1.ServicePort{
+			{Name: "tcp-80", Protocol: corev1.ProtocolTCP, Port: 80, TargetPort: intstr.FromInt32(12345)}}},
+	}
+	var logged []string
+	ctx := logr.NewContext(context.Background(), funcr.New(func(prefix, args string) { logged = append(logged, args) }, funcr.Options{}))
+	serve := &Reconciler{Client: newClient(t, &writes{}, append(objects(), groupService)...), Loader: &recordingLoader{},
+		Options: options, Proxy: proxyOptions, Caddy: caddyconfig.Options{DataDir: "/data", CrowdSec: &caddyconfig.CrowdSec{
+			APIURL: "http://lapi:8080", APIKey: "{env.KEY}", Groups: []string{"public", "pubic"}}}}
+	for range 2 {
+		if _, err := serve.Reconcile(ctx, ctrl.Request{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], `"group"="pubic"`) {
+		t.Errorf("logged %q, want one warning for pubic", logged)
+	}
+}
+
 // Invariant: a failed List never produces a load, so a pod keeps its last
 // config instead of serving a partial one.
 func TestServeDoesNotLoadAfterAFailedList(t *testing.T) {
 	w := &writes{failOn: func(list client.ObjectList) bool { _, ok := list.(*gatewayv1.HTTPRouteList); return ok }}
 	loader := &recordingLoader{}
-	serve := &Reconciler{Client: newClient(t, w, objects()...), Loader: loader, Options: options, Proxy: proxyOptions, DataDir: "/data"}
+	serve := &Reconciler{Client: newClient(t, w, objects()...), Loader: loader, Options: options, Proxy: proxyOptions, Caddy: caddyconfig.Options{DataDir: "/data"}}
 	if _, err := serve.Reconcile(context.Background(), ctrl.Request{}); err == nil {
 		t.Error("reconcile reported success after a failed List")
 	}
