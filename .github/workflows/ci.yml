@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-  MISE_VERSION: 2026.12.6
+  MISE_VERSION: 2026.12.7
 
 # Caches are saved only from main: PR caches can't be read by other PRs and
 # would push main's out of the size-capped cache.
