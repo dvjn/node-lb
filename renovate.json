@@ -2,5 +2,17 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>dvjn/upkeep//renovate/preset"
+  ],
+  "packageRules": [
+    {
+      "description": "go-jose v3 reaches us only through Caddy's smallstep dependency; v4 is a different module path, so Renovate's v3 to v4 security bump can't apply until Caddy drops v3",
+      "matchPackageNames": [
+        "github.com/go-jose/go-jose/v3"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    }
   ]
 }
