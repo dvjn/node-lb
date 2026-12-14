@@ -266,7 +266,7 @@ spec:
       serviceAccountName: node-lb-controller
       containers:
         - name: controller
-          image: ghcr.io/dvjn/node-lb:0.4.0 # x-release-please-version
+          image: ghcr.io/dvjn/node-lb:0.4.1 # x-release-please-version
           command: ["controller"]
           # Set the same class on both workloads and managed Services.
           # args: ["-loadbalancer-class", "node-lb.dvjn.dev/loadbalancer"]
@@ -341,7 +341,7 @@ spec:
       #   node-lb.dvjn.dev/node: "true"
       containers:
         - name: forwarder
-          image: ghcr.io/dvjn/node-lb:0.4.0 # x-release-please-version
+          image: ghcr.io/dvjn/node-lb:0.4.1 # x-release-please-version
           command: ["forwarder"]
           # Set the same class on both workloads and managed Services.
           # args: ["-loadbalancer-class", "node-lb.dvjn.dev/loadbalancer"]
@@ -401,7 +401,7 @@ spec:
       #   node-lb.dvjn.dev/node: "true"
       containers:
         - name: gateway
-          image: ghcr.io/dvjn/node-lb:0.4.0 # x-release-please-version
+          image: ghcr.io/dvjn/node-lb:0.4.1 # x-release-please-version
           command: ["proxy"]
           # Refuse clients CrowdSec bans on chosen groups; see docs/crowdsec.md.
           # args: ["-crowdsec-lapi-url", "http://crowdsec-service.crowdsec:8080", "-crowdsec-groups", "public"]
