@@ -7,7 +7,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"maps"
 	"math/big"
+	"slices"
 	"testing"
 	"time"
 
@@ -128,8 +130,8 @@ func groupService(group string, ports map[int32]int32) corev1.Service {
 		Namespace: testProxyOptions.Namespace, Name: proxy.ServiceName(group),
 		Labels: map[string]string{proxy.ManagedByLabel: proxy.ManagedByValue},
 	}}
-	for port, target := range ports {
-		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Port: port, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromInt32(target)})
+	for _, port := range slices.Sorted(maps.Keys(ports)) {
+		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Port: port, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromInt32(ports[port])})
 	}
 	return svc
 }
