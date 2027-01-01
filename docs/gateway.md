@@ -185,7 +185,7 @@ requests each.
 
 An endpoint that fails a connection is skipped for 10 seconds, and the request
 is retried on another endpoint up to two times. HTTP error responses from the
-application are passed to the client.
+application are passed to the client. A route's only endpoint is never skipped.
 
 Backends that are missing, in another namespace or not a Service are left out,
 and the route reports `ResolvedRefs=False`. A rule with no ready endpoint left
