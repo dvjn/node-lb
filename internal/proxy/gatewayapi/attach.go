@@ -21,6 +21,9 @@ func resolveRoute(route *gatewayv1.HTTPRoute, gateways map[types.NamespacedName]
 		Unsupported: unsupportedField(route),
 	}
 	_, resolved.Ignored = overrideAccessLog(nil, route.Annotations)
+	if _, set := route.Annotations[ResponseHeadersAnnotation]; set {
+		resolved.Ignored = joinMessages(resolved.Ignored, ResponseHeadersAnnotation+" is ignored: only a GatewayClass or Gateway can set it")
+	}
 
 	for _, ref := range route.Spec.ParentRefs {
 		if (ref.Group != nil && *ref.Group != gatewayv1.GroupName) || (ref.Kind != nil && *ref.Kind != "Gateway") {

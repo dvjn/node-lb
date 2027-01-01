@@ -26,7 +26,8 @@ type Class struct {
 	Reason   string
 	Message  string
 	// AccessLog is nil for the built-in default.
-	AccessLog *proxy.AccessLog
+	AccessLog       *proxy.AccessLog
+	ResponseHeaders map[string]string
 }
 
 type Gateway struct {
@@ -36,8 +37,10 @@ type Gateway struct {
 	Accepted bool
 	Reason   string
 	Message  string
-	// AccessLog is the class's with the Gateway's own changes.
-	AccessLog *proxy.AccessLog
+	// AccessLog and ResponseHeaders are the class's with the Gateway's own
+	// changes.
+	AccessLog       *proxy.AccessLog
+	ResponseHeaders map[string]string
 
 	Listeners []*Listener
 }
