@@ -11,15 +11,21 @@ Caddy module, built into the proxy. It is off unless you configure it.
 Each proxy pod writes one JSON line per request to its standard output, in
 Caddy's access log format. The proxy's own logs go to standard error.
 
-    {"level":"info","ts":1797009241.75,"logger":"http.log.access.public:443","msg":"handled request","request":{"remote_ip":"198.51.100.7","client_ip":"198.51.100.7","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/","headers":{...}},"status":200,...}
+    {"level":"info","ts":1797009241.75,"logger":"http.log.access.public:443","msg":"handled request","request":{"remote_ip":"198.51.100.7","client_ip":"198.51.100.7","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/","headers":{"User-Agent":["curl/8.17.0"]}},"status":200,...}
 
 - `logger` is `http.log.access.<group>:<port>`: the node-lb group and the
   listener port that served the request.
 - `request.client_ip` is the client's address. The group Services use
   `externalTrafficPolicy: Local`, so it is the address the client connected
   from.
-- The values of the `Cookie`, `Set-Cookie`, `Authorization` and
-  `Proxy-Authorization` headers are logged as `REDACTED`.
+- `request.headers` and `resp_headers` hold only `User-Agent`, `Content-Type`,
+  `Content-Length` and `Www-Authenticate`. No other header is logged, because
+  any of them can hold a secret.
+- In `request.uri`, everything from the first `?`, `%3F` or `#` is logged as
+  `?REDACTED`, because any parameter can hold a secret. Secrets in the path,
+  such as share links, are logged as they are. See [what the logs do not show
+  CrowdSec](#what-the-logs-do-not-show-crowdsec).
+- The same rules apply to the requests in the proxy's own logs.
 
 Read them with:
 
@@ -128,3 +134,29 @@ info level, and LAPI or AppSec failures at error level, under the logger
   bouncer key.
 - Ban decisions apply to the address in `request.client_ip`. Allow-list your
   own networks in CrowdSec as usual.
+
+### What the logs do not show CrowdSec
+
+Scenarios that look for attacks in the query string find nothing in these
+logs. With the collections `crowdsecurity/base-http-scenarios` and
+`crowdsecurity/http-cve`:
+
+- These no longer trigger at all: `http-sqli-probing`, `http-xss-probing`,
+  `CVE-2019-18935`, `CVE-2022-37042`, `CVE-2022-41082`, `CVE-2022-44877`,
+  `CVE-2022-46169`, `CVE-2024-38475`, `f5-big-ip-cve-2020-5902`,
+  `fortinet-cve-2018-13379`, `netgear_rce`,
+  `pulse-secure-sslvpn-cve-2019-11510`, `vmware-cve-2022-22954` and
+  `vmware-vcenter-vmsa-2021-0027`.
+- These still see the path, but not the query: `http-path-traversal-probing`,
+  `http-cve-probing`, `http-technology-probing`, `CVE-2022-26134`,
+  `CVE-2022-42889`, `spring4shell_cve-2022-22965`,
+  `thinkphp-cve-2018-20062` and `apache_log4j2_cve-2021-44228`, which also
+  misses the `Referer` header.
+- Scenarios that count statuses, paths, user agents or failed logins work as
+  before.
+
+AppSec covers these attacks where its rules do. On every protected group it
+inspects the live request, query and body included, and refuses a request that
+matches a rule. CrowdSec's virtual patching rules cover many of the CVEs above;
+SQL injection and cross-site scripting need rules of their own. While AppSec is
+unreachable, requests are served unchecked.

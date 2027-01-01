@@ -398,11 +398,15 @@ func TestRenderLogsEveryRequest(t *testing.T) {
 		if err := json.Unmarshal(raw, &cfg); err != nil {
 			t.Fatal(err)
 		}
-		if got := string(cfg.Logging.Logs["access"]); got != `{"writer":{"output":"stdout"},"encoder":{"format":"json"},"include":["http.log.access"]}` {
-			t.Errorf("%s: access log = %s", name, got)
+		encoder, err := json.Marshal(withoutSecrets())
+		if err != nil {
+			t.Fatal(err)
 		}
-		if got := string(cfg.Logging.Logs["default"]); got != `{"exclude":["http.log.access"]}` {
-			t.Errorf("%s: default log = %s, want Caddy's own logs unchanged and without access logs", name, got)
+		if got, want := string(cfg.Logging.Logs["access"]), `{"writer":{"output":"stdout"},"encoder":`+string(encoder)+`,"include":["http.log.access"]}`; got != want {
+			t.Errorf("%s: access log = %s, want %s", name, got, want)
+		}
+		if got, want := string(cfg.Logging.Logs["default"]), `{"encoder":`+string(encoder)+`,"exclude":["http.log.access"]}`; got != want {
+			t.Errorf("%s: default log = %s, want %s", name, got, want)
 		}
 		if len(cfg.Apps.HTTP.Servers) == 0 {
 			t.Fatalf("%s: no servers", name)

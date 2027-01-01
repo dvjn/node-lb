@@ -31,6 +31,15 @@ type logConfig struct {
 type logModule struct {
 	Output string `json:"output,omitempty"`
 	Format string `json:"format,omitempty"`
+
+	Fields map[string]logFilter `json:"fields,omitempty"`
+}
+
+type logFilter struct {
+	Filter string   `json:"filter"`
+	Names  []string `json:"names,omitempty"`
+	Regexp string   `json:"regexp,omitempty"`
+	Value  string   `json:"value,omitempty"`
 }
 
 type storage struct {

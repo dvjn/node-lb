@@ -202,13 +202,13 @@ func TestCrowdSecBouncer(t *testing.T) {
 	waitForGatewayResponse(t, e.internalIP, "cs.e2e.test", 200, "cs-web-")
 
 	client := newGatewayClient()
-	probe := fmt.Sprintf("/hostname?probe=%d", time.Now().UnixNano())
-	if got, err := gatewayGet(client, "http://"+e.defaultIP+probe, "cs.e2e.test"); err != nil || got.code != 200 {
+	probe := fmt.Sprintf("/probe-%d?", time.Now().UnixNano())
+	if got, err := gatewayGet(client, "http://"+e.defaultIP+probe+"token=s3cret", "cs.e2e.test"); err != nil || got.code != 200 {
 		t.Fatalf("probe request = %v %v", got, err)
 	}
 	var clientIP string
 	waitFor(t, 30*time.Second, "the probe's access log line in the proxy pod logs", func() (bool, string) {
-		entry, line, err := proxyAccessLog(probe)
+		entry, line, err := proxyAccessLog(probe + "REDACTED")
 		if err != nil {
 			return false, fmt.Sprintf("%v %s", err, line)
 		}

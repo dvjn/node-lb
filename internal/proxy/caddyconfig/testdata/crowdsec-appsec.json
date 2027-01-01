@@ -12,13 +12,66 @@
           "output": "stdout"
         },
         "encoder": {
-          "format": "json"
+          "format": "filter",
+          "fields": {
+            "request\u003eheaders": {
+              "filter": "header_allow_list",
+              "names": [
+                "User-Agent",
+                "Content-Type",
+                "Content-Length",
+                "Www-Authenticate"
+              ]
+            },
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "(?i)(?:[?#]|%3f).*",
+              "value": "?REDACTED"
+            },
+            "resp_headers": {
+              "filter": "header_allow_list",
+              "names": [
+                "User-Agent",
+                "Content-Type",
+                "Content-Length",
+                "Www-Authenticate"
+              ]
+            }
+          }
         },
         "include": [
           "http.log.access"
         ]
       },
       "default": {
+        "encoder": {
+          "format": "filter",
+          "fields": {
+            "request\u003eheaders": {
+              "filter": "header_allow_list",
+              "names": [
+                "User-Agent",
+                "Content-Type",
+                "Content-Length",
+                "Www-Authenticate"
+              ]
+            },
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "(?i)(?:[?#]|%3f).*",
+              "value": "?REDACTED"
+            },
+            "resp_headers": {
+              "filter": "header_allow_list",
+              "names": [
+                "User-Agent",
+                "Content-Type",
+                "Content-Length",
+                "Www-Authenticate"
+              ]
+            }
+          }
+        },
         "exclude": [
           "http.log.access"
         ]
