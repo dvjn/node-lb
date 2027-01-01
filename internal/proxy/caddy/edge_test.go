@@ -116,6 +116,32 @@ func TestDefaultResponseHeaders(t *testing.T) {
 	}
 }
 
+// Invariant: a backend without an alternative stays in use after it breaks a
+// connection, as an app does that refuses an upload early.
+func TestOnlyBackendStaysInUse(t *testing.T) {
+	f, _ := startEdge(t, caddyconfig.Options{}, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			panic(http.ErrAbortHandler)
+		}
+	})
+	url := fmt.Sprintf("http://127.0.0.1:%d/", f.ports["a-http"])
+	for _, want := range []struct {
+		method string
+		status int
+	}{{http.MethodGet, 200}, {http.MethodPost, 502}, {http.MethodGet, 200}} {
+		req, _ := http.NewRequest(want.method, url, strings.NewReader(""))
+		req.Host = "a.example"
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want.status {
+			t.Errorf("%s = %d, want %d", want.method, resp.StatusCode, want.status)
+		}
+	}
+}
+
 // Invariant: a backend learns the client's address from nobody but the peer
 // and the trusted proxies.
 func TestClientAddressHeaders(t *testing.T) {

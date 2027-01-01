@@ -151,12 +151,6 @@
                             },
                             "retries": 2
                           },
-                          "health_checks": {
-                            "passive": {
-                              "fail_duration": "10s",
-                              "max_fails": 1
-                            }
-                          },
                           "transport": {
                             "protocol": "http",
                             "keep_alive": {
@@ -201,12 +195,6 @@
                             },
                             "retries": 2
                           },
-                          "health_checks": {
-                            "passive": {
-                              "fail_duration": "10s",
-                              "max_fails": 1
-                            }
-                          },
                           "transport": {
                             "protocol": "http",
                             "keep_alive": {
@@ -250,12 +238,6 @@
                               "policy": "round_robin"
                             },
                             "retries": 2
-                          },
-                          "health_checks": {
-                            "passive": {
-                              "fail_duration": "10s",
-                              "max_fails": 1
-                            }
                           },
                           "transport": {
                             "protocol": "http",

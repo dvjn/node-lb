@@ -260,7 +260,6 @@ func actionHandler(action proxy.Action, planned proxy.Server, streamCloseDelay t
 	h := handler{
 		Handler:       "reverse_proxy",
 		LoadBalancing: &loadBalancing{SelectionPolicy: selectionPolicy{Policy: "round_robin"}, Retries: 2},
-		HealthChecks:  &healthChecks{Passive: passiveHealthChecks{FailDuration: "10s", MaxFails: 1}},
 		Transport:     &transport{Protocol: "http", KeepAlive: keepAlive{IdleTimeout: "5s"}},
 
 		Headers: &proxyHeaders{Request: headerOps{Set: map[string][]string{"X-Real-Ip": {"{http.vars.client_ip}"}}}},
@@ -277,7 +276,16 @@ func actionHandler(action proxy.Action, planned proxy.Server, streamCloseDelay t
 	if action.Proxy.Weighted {
 		h.LoadBalancing.SelectionPolicy.Policy = "weighted_round_robin"
 	}
+	if hasAlternative(action.Proxy.Endpoints) {
+		h.HealthChecks = &healthChecks{Passive: passiveHealthChecks{FailDuration: "10s", MaxFails: 1}}
+	}
 	return h
+}
+
+// hasAlternative reports whether requests can go to another endpoint while
+// one is left out.
+func hasAlternative(endpoints []proxy.Upstream) bool {
+	return slices.ContainsFunc(endpoints, func(u proxy.Upstream) bool { return u.Addr != endpoints[0].Addr })
 }
 
 // bouncer matches every request and passes on the ones CrowdSec allows.
