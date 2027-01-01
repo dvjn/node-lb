@@ -289,3 +289,25 @@ avoid the interruption, annotate those three objects with
 `kustomize.toolkit.fluxcd.io/prune: disabled` before the upgrade; the
 controller still removes the Role and RoleBinding when they are no longer
 needed.
+
+## Client address
+
+Backends get the client's address in `X-Forwarded-For` and `X-Real-IP`, and the
+scheme and host it used in `X-Forwarded-Proto` and `X-Forwarded-Host`. The proxy
+replaces whatever the client sent in these headers, and drops its `Forwarded`,
+`X-Forwarded-Port`, `True-Client-IP` and `CF-Connecting-IP`. Proxies of your own
+in front of Node LB can be [trusted](#trusted-proxies) instead.
+
+## Proxy-wide settings
+
+These are flags of the proxy, set on the `node-lb-proxy` DaemonSet. They apply
+to every Gateway in every group.
+
+### Trusted proxies
+
+    -trusted-proxies=192.0.2.10,2001:db8::/64
+
+Requests from these addresses keep the headers above. `X-Real-IP`, CrowdSec and
+the access log then use the last address in `X-Forwarded-For` that is not a
+trusted proxy. Trust only proxies that replace or extend `X-Forwarded-For`
+themselves, and that drop the other headers.

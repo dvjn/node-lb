@@ -109,6 +109,21 @@
           ],
           "routes": [
             {
+              "handle": [
+                {
+                  "handler": "headers",
+                  "request": {
+                    "delete": [
+                      "Forwarded",
+                      "X-Forwarded-Port",
+                      "True-Client-IP",
+                      "CF-Connecting-IP"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "match": [
                 {
                   "host": [
@@ -131,6 +146,15 @@
                       "handle": [
                         {
                           "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Real-Ip": [
+                                  "{http.vars.client_ip}"
+                                ]
+                              }
+                            }
+                          },
                           "upstreams": [
                             {
                               "dial": "10.0.0.1:8080"
@@ -210,6 +234,21 @@
           ],
           "routes": [
             {
+              "handle": [
+                {
+                  "handler": "headers",
+                  "request": {
+                    "delete": [
+                      "Forwarded",
+                      "X-Forwarded-Port",
+                      "True-Client-IP",
+                      "CF-Connecting-IP"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "match": [
                 {
                   "host": [
@@ -232,6 +271,15 @@
                       "handle": [
                         {
                           "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Real-Ip": [
+                                  "{http.vars.client_ip}"
+                                ]
+                              }
+                            }
+                          },
                           "upstreams": [
                             {
                               "dial": "10.0.1.1:8080"

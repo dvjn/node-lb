@@ -26,6 +26,9 @@ type Options struct {
 	DataDir string
 	// CrowdSec, when set, bounces requests to some groups.
 	CrowdSec *CrowdSec
+	// TrustedProxies are the address ranges whose X-Forwarded-* headers are
+	// believed. Everyone else's are replaced.
+	TrustedProxies []string
 }
 
 // CrowdSec runs a CrowdSec bouncer in front of every route of Groups. It
@@ -105,8 +108,13 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 				return nil, fmt.Errorf("server %s: %w", name, err)
 			}
 			srv.Logs = serverLogs{DefaultLoggerName: name}
+			srv.Routes = append([]route{dropForgedHeaders(opts.TrustedProxies)}, srv.Routes...)
 			if cs := opts.CrowdSec; cs != nil && slices.Contains(cs.Groups, group.Name) {
 				srv.Routes = append([]route{bouncer(cs)}, srv.Routes...)
+			}
+			if len(opts.TrustedProxies) > 0 {
+				srv.TrustedProxies = &ipRanges{Source: "static", Ranges: opts.TrustedProxies}
+				srv.TrustedProxiesStrict = 1
 			}
 			cfg.Apps.HTTP.Servers[name] = srv
 			for _, host := range planned.Hosts {
@@ -243,6 +251,8 @@ func actionHandler(action proxy.Action, planned proxy.Server) handler {
 		LoadBalancing: &loadBalancing{SelectionPolicy: selectionPolicy{Policy: "round_robin"}, Retries: 2},
 		HealthChecks:  &healthChecks{Passive: passiveHealthChecks{FailDuration: "10s", MaxFails: 1}},
 		Transport:     &transport{Protocol: "http", KeepAlive: keepAlive{IdleTimeout: "5s"}},
+
+		Headers: &proxyHeaders{Request: headerOps{Set: map[string][]string{"X-Real-Ip": {"{http.vars.client_ip}"}}}},
 	}
 	for _, u := range action.Proxy.Endpoints {
 		h.Upstreams = append(h.Upstreams, upstream{Dial: u.Addr.String()})
@@ -261,6 +271,20 @@ func bouncer(cs *CrowdSec) route {
 	r := route{Handle: []handler{{Handler: "crowdsec"}}}
 	if cs.AppSecURL != "" {
 		r.Handle = append(r.Handle, handler{Handler: "appsec"})
+	}
+	return r
+}
+
+// clientAddressHeaders can name the client's address or port to a backend,
+// next to the X-Forwarded-For, -Proto and -Host that Caddy itself replaces.
+var clientAddressHeaders = []string{"Forwarded", "X-Forwarded-Port", "True-Client-IP", "CF-Connecting-IP"}
+
+// dropForgedHeaders removes clientAddressHeaders from requests that do not
+// come from a trusted proxy.
+func dropForgedHeaders(trusted []string) route {
+	r := route{Handle: []handler{{Handler: "headers", Request: &headerOps{Delete: clientAddressHeaders}}}}
+	if len(trusted) > 0 {
+		r.Match = []matcher{{Not: []matcher{{RemoteIP: &remoteIP{Ranges: trusted}}}}}
 	}
 	return r
 }

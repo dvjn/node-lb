@@ -73,10 +73,17 @@ type server struct {
 	Listen                []string    `json:"listen"`
 	Protocols             []string    `json:"protocols"`
 	AutomaticHTTPS        autoHTTPS   `json:"automatic_https"`
+	TrustedProxies        *ipRanges   `json:"trusted_proxies,omitempty"`
+	TrustedProxiesStrict  int         `json:"trusted_proxies_strict,omitempty"`
 	StrictSNIHost         bool        `json:"strict_sni_host,omitempty"`
 	TLSConnectionPolicies []tlsPolicy `json:"tls_connection_policies,omitempty"`
 	Routes                []route     `json:"routes"`
 	Logs                  serverLogs  `json:"logs"`
+}
+
+type ipRanges struct {
+	Source string   `json:"source"`
+	Ranges []string `json:"ranges"`
 }
 
 type serverLogs struct {
@@ -105,13 +112,19 @@ type matcher struct {
 	Host         []string                 `json:"host,omitempty"`
 	HeaderRegexp map[string]regexpMatcher `json:"header_regexp,omitempty"`
 	PathRegexp   *regexpMatcher           `json:"path_regexp,omitempty"`
+	RemoteIP     *remoteIP                `json:"remote_ip,omitempty"`
+	Not          []matcher                `json:"not,omitempty"`
+}
+
+type remoteIP struct {
+	Ranges []string `json:"ranges"`
 }
 
 type regexpMatcher struct {
 	Pattern string `json:"pattern"`
 }
 
-// handler holds the fields of the subroute, static_response and
+// handler holds the fields of the subroute, static_response, headers and
 // reverse_proxy handlers; each renders only its own. The crowdsec and
 // appsec handlers have no fields.
 type handler struct {
@@ -119,13 +132,24 @@ type handler struct {
 
 	Routes []route `json:"routes,omitempty"`
 
-	StatusCode int                 `json:"status_code,omitempty"`
-	Headers    map[string][]string `json:"headers,omitempty"`
+	StatusCode int `json:"status_code,omitempty"`
+	Headers    any `json:"headers,omitempty"` // map[string][]string, or *proxyHeaders
+
+	Request *headerOps `json:"request,omitempty"`
 
 	Upstreams     []upstream     `json:"upstreams,omitempty"`
 	LoadBalancing *loadBalancing `json:"load_balancing,omitempty"`
 	HealthChecks  *healthChecks  `json:"health_checks,omitempty"`
 	Transport     *transport     `json:"transport,omitempty"`
+}
+
+type headerOps struct {
+	Set    map[string][]string `json:"set,omitempty"`
+	Delete []string            `json:"delete,omitempty"`
+}
+
+type proxyHeaders struct {
+	Request headerOps `json:"request"`
 }
 
 type upstream struct {
