@@ -38,7 +38,7 @@ func planServer(group *Group, port int32) proxy.Server {
 			}
 			server.Protocol = proxy.Protocol(listener.Protocol)
 			if listener.Served() {
-				server.Hosts = append(server.Hosts, planHost(listener))
+				server.Hosts = append(server.Hosts, planHost(gateway, listener))
 			}
 		}
 	}
@@ -46,8 +46,8 @@ func planServer(group *Group, port int32) proxy.Server {
 	return server
 }
 
-func planHost(listener *Listener) proxy.Host {
-	host := proxy.Host{Hostname: listener.Hostname, Certificate: listener.Certificate}
+func planHost(gateway *Gateway, listener *Listener) proxy.Host {
+	host := proxy.Host{Hostname: listener.Hostname, Certificate: listener.Certificate, AccessLog: gateway.AccessLog}
 	for _, attachment := range listener.Routes {
 		source := proxy.Source{
 			Kind:      "HTTPRoute",
@@ -55,17 +55,19 @@ func planHost(listener *Listener) proxy.Host {
 			Name:      attachment.Route.Key.Name,
 			Created:   attachment.Route.Route.CreationTimestamp.Time,
 		}
+		accessLog, _ := overrideAccessLog(gateway.AccessLog, attachment.Route.Route.Annotations)
 		for _, hostname := range attachment.Hostnames {
 			for _, rule := range attachment.Route.Rules {
 				action := planAction(rule)
 				for i, match := range rule.Matches {
 					host.Routes = append(host.Routes, proxy.Route{
-						Hostname: hostname,
-						Match:    proxy.Match{Path: match},
-						Action:   action,
-						Source:   source,
-						Rule:     rule.Index,
-						MatchIdx: i,
+						Hostname:  hostname,
+						Match:     proxy.Match{Path: match},
+						Action:    action,
+						AccessLog: accessLog,
+						Source:    source,
+						Rule:      rule.Index,
+						MatchIdx:  i,
 					})
 				}
 			}

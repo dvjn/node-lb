@@ -20,6 +20,7 @@ func resolveRoute(route *gatewayv1.HTTPRoute, gateways map[types.NamespacedName]
 		Route:       route,
 		Unsupported: unsupportedField(route),
 	}
+	_, resolved.Ignored = overrideAccessLog(nil, route.Annotations)
 
 	for _, ref := range route.Spec.ParentRefs {
 		if (ref.Group != nil && *ref.Group != gatewayv1.GroupName) || (ref.Kind != nil && *ref.Kind != "Gateway") {
@@ -99,7 +100,7 @@ func attach(route *Route, parent *Parent, gateway *Gateway, namespaceLabels map[
 		return
 	}
 	parent.Accepted = true
-	parent.Reason = string(gatewayv1.RouteReasonAccepted)
+	parent.Reason, parent.Message = string(gatewayv1.RouteReasonAccepted), route.Ignored
 }
 
 // attachRefusal picks the reason when no matched listener serves the route.

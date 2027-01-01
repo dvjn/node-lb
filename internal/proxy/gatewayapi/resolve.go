@@ -26,6 +26,8 @@ func Resolve(s Snapshot, o Options) Model {
 			resolved.Accepted = false
 			resolved.Reason = string(gatewayv1.GatewayClassReasonInvalidParameters)
 			resolved.Message = "parametersRef is not supported"
+		} else {
+			resolved.AccessLog, resolved.Message = overrideAccessLog(nil, class.Annotations)
 		}
 		m.Classes[class.Name] = resolved
 	}
@@ -42,7 +44,7 @@ func Resolve(s Snapshot, o Options) Model {
 		if class == nil || !class.Accepted {
 			continue
 		}
-		resolved := resolveGateway(gateway, secrets)
+		resolved := resolveGateway(gateway, class, secrets)
 		m.Gateways = append(m.Gateways, resolved)
 		byKey[resolved.Key] = resolved
 	}
@@ -71,7 +73,7 @@ func Resolve(s Snapshot, o Options) Model {
 	return m
 }
 
-func resolveGateway(gateway *gatewayv1.Gateway, secrets map[types.NamespacedName]*corev1.Secret) *Gateway {
+func resolveGateway(gateway *gatewayv1.Gateway, class *Class, secrets map[types.NamespacedName]*corev1.Secret) *Gateway {
 	resolved := &Gateway{
 		Key:      types.NamespacedName{Namespace: gateway.Namespace, Name: gateway.Name},
 		Gateway:  gateway,
@@ -92,6 +94,8 @@ func resolveGateway(gateway *gatewayv1.Gateway, secrets map[types.NamespacedName
 		resolved.Accepted = false
 		resolved.Reason = string(gatewayv1.GatewayReasonListenersNotValid)
 		resolved.Message = "spec.tls is not supported"
+	default:
+		resolved.AccessLog, resolved.Message = overrideAccessLog(class.AccessLog, gateway.Annotations)
 	}
 	resolved.Listeners = resolveListeners(gateway, secrets)
 	return resolved

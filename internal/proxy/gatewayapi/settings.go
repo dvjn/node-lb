@@ -1,0 +1,64 @@
+package gatewayapi
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"golang.org/x/net/http/httpguts"
+
+	"github.com/dvjn/node-lb/internal/proxy"
+)
+
+// Annotations that set how traffic is served. The one closest to the app
+// counts: the HTTPRoute's, then its Gateway's, then the GatewayClass's.
+const (
+	AccessLogQueryAnnotation   = "node-lb.dvjn.dev/access-log-query"
+	AccessLogHeadersAnnotation = "node-lb.dvjn.dev/access-log-headers"
+)
+
+// overrideAccessLog returns inherited with what annotations change in it, and
+// a message about each value it ignored. Nil is the built-in default.
+func overrideAccessLog(inherited *proxy.AccessLog, annotations map[string]string) (*proxy.AccessLog, string) {
+	log := proxy.DefaultAccessLog()
+	if inherited != nil {
+		log = *inherited
+	}
+	changed := false
+	var ignored []string
+	if value, set := annotations[AccessLogQueryAnnotation]; set {
+		if value == "true" || value == "false" {
+			log.Query, changed = value == "true", true
+		} else {
+			ignored = append(ignored, fmt.Sprintf(`%s is ignored: %.40q is neither "true" nor "false"`, AccessLogQueryAnnotation, value))
+		}
+	}
+	if value, set := annotations[AccessLogHeadersAnnotation]; set {
+		if headers, invalid := headerNames(value); invalid == "" {
+			log.Headers, changed = headers, true
+		} else {
+			ignored = append(ignored, fmt.Sprintf("%s is ignored: %.40q is not a header name", AccessLogHeadersAnnotation, invalid))
+		}
+	}
+	if !changed {
+		return inherited, strings.Join(ignored, "; ")
+	}
+	return &log, strings.Join(ignored, "; ")
+}
+
+// headerNames returns the names in a comma-separated list, or the first entry
+// that is not one.
+func headerNames(list string) (names []string, invalid string) {
+	for name := range strings.SplitSeq(list, ",") {
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		if !httpguts.ValidHeaderFieldName(name) {
+			return nil, name
+		}
+		names = append(names, http.CanonicalHeaderKey(name))
+	}
+	slices.Sort(names)
+	return slices.Compact(names), ""
+}

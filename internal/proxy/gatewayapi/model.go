@@ -25,6 +25,8 @@ type Class struct {
 	Accepted bool
 	Reason   string
 	Message  string
+	// AccessLog is nil for the built-in default.
+	AccessLog *proxy.AccessLog
 }
 
 type Gateway struct {
@@ -34,6 +36,8 @@ type Gateway struct {
 	Accepted bool
 	Reason   string
 	Message  string
+	// AccessLog is the class's with the Gateway's own changes.
+	AccessLog *proxy.AccessLog
 
 	Listeners []*Listener
 }
@@ -115,6 +119,9 @@ type Route struct {
 	// backendRef, or empty.
 	RefsReason  string
 	RefsMessage string
+
+	// Ignored explains annotations with a value that cannot be used.
+	Ignored string
 
 	Parents []*Parent
 	Rules   []*Rule

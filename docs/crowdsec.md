@@ -25,11 +25,36 @@ Caddy's access log format. The proxy's own logs go to standard error.
   `?REDACTED`, because any parameter can hold a secret. Secrets in the path,
   such as share links, are logged as they are. See [what the logs do not show
   CrowdSec](#what-the-logs-do-not-show-crowdsec).
-- The same rules apply to the requests in the proxy's own logs.
+- The same rules apply to the requests in the proxy's own logs, always.
 
 Read them with:
 
     kubectl -n node-lb-system logs -l app.kubernetes.io/name=node-lb-proxy
+
+### Choose what is logged
+
+Two annotations change this on a GatewayClass, a Gateway or an HTTPRoute; the
+one [closest to the app](configuration.md#traffic-settings) counts:
+
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: search
+      annotations:
+        node-lb.dvjn.dev/access-log-query: "true"
+        node-lb.dvjn.dev/access-log-headers: User-Agent,Www-Authenticate,X-Request-Id
+
+- `access-log-query: "true"` logs the address as sent, with every secret in it.
+- `access-log-headers` lists the only request and response headers to log. An
+  empty value logs none. `Cookie`, `Set-Cookie`, `Authorization` and
+  `Proxy-Authorization` are logged as `REDACTED` even then.
+
+CrowdSec needs `User-Agent`, and `Www-Authenticate` to see failed logins, so keep
+both on groups it protects.
+
+Requests with such a setting have `.custom1`, `.custom2` and so on after the
+port in `logger`. Requests for a hostname no listener serves, and requests
+CrowdSec refuses, are always logged with the built-in setting.
 
 ## Turn on the bouncer
 
