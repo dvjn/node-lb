@@ -141,6 +141,8 @@ The forwarder takes `-loadbalancer-class`. The proxy takes:
 - `-crowdsec-lapi-url`, `-crowdsec-groups`, `-crowdsec-appsec-url` and
   `-crowdsec-api-key-file`: the CrowdSec bouncer, off by default. See
   [Access logs and CrowdSec](crowdsec.md).
+- `-trusted-proxies`: for every Gateway the proxy serves. See [Trusted
+  proxies](gateway.md#trusted-proxies).
 
 The proxy's `-loadbalancer-class` is ignored and will be removed; set the class
 on the controller.
