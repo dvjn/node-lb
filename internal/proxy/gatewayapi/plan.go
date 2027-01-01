@@ -47,7 +47,7 @@ func planServer(group *Group, port int32) proxy.Server {
 }
 
 func planHost(gateway *Gateway, listener *Listener) proxy.Host {
-	host := proxy.Host{Hostname: listener.Hostname, Certificate: listener.Certificate, AccessLog: gateway.AccessLog}
+	host := proxy.Host{Hostname: listener.Hostname, Certificate: listener.Certificate, AccessLog: gateway.AccessLog, ResponseHeaders: gateway.ResponseHeaders}
 	for _, attachment := range listener.Routes {
 		source := proxy.Source{
 			Kind:      "HTTPRoute",

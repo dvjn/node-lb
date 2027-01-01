@@ -137,6 +137,7 @@ HTTPRoute for its own requests:
 | --- | --- | --- | --- | --- |
 | [`node-lb.dvjn.dev/access-log-query`](crowdsec.md#choose-what-is-logged) | yes | yes | yes | `"false"` |
 | [`node-lb.dvjn.dev/access-log-headers`](crowdsec.md#choose-what-is-logged) | yes | yes | yes | `User-Agent,Content-Type,Content-Length,Www-Authenticate` |
+| [`node-lb.dvjn.dev/default-response-headers`](gateway.md#default-response-headers) | yes | yes | no | none |
 
 - Each annotation replaces the value from above. Lists are not merged.
 - Changes apply without a restart.

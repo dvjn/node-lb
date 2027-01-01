@@ -300,6 +300,30 @@ replaces whatever the client sent in these headers, and drops its `Forwarded`,
 `X-Forwarded-Port`, `True-Client-IP` and `CF-Connecting-IP`. Proxies of your own
 in front of Node LB can be [trusted](#trusted-proxies) instead.
 
+## Default response headers
+
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: GatewayClass
+    metadata:
+      name: node-lb
+      annotations:
+        node-lb.dvjn.dev/default-response-headers: |
+          Strict-Transport-Security: max-age=31536000
+          X-Content-Type-Options: nosniff
+
+Each header is added to responses of HTTPS listeners, including errors, when the
+response does not have it. A header the backend sends always wins. `304 Not
+Modified` responses are left alone, because their headers would replace those
+the client has stored. Requests CrowdSec refuses, and hostnames no listener
+serves, get none.
+
+A Gateway with this annotation uses its own list instead of its class's; an empty
+one adds no headers. See [Traffic settings](configuration.md#traffic-settings).
+
+Use this only for headers that are right for every application. `X-Frame-Options`
+and `Content-Security-Policy` are not: they break applications that are embedded
+or load from elsewhere, and a backend that leaves them out may do so on purpose.
+
 ## Proxy-wide settings
 
 These are flags of the proxy, set on the `node-lb-proxy` DaemonSet. They apply

@@ -16,6 +16,9 @@ import (
 const (
 	AccessLogQueryAnnotation   = "node-lb.dvjn.dev/access-log-query"
 	AccessLogHeadersAnnotation = "node-lb.dvjn.dev/access-log-headers"
+
+	// ResponseHeadersAnnotation has no meaning on an HTTPRoute.
+	ResponseHeadersAnnotation = "node-lb.dvjn.dev/default-response-headers"
 )
 
 // overrideAccessLog returns inherited with what annotations change in it, and
@@ -45,6 +48,42 @@ func overrideAccessLog(inherited *proxy.AccessLog, annotations map[string]string
 		return inherited, strings.Join(ignored, "; ")
 	}
 	return &log, strings.Join(ignored, "; ")
+}
+
+// overrideResponseHeaders returns the headers annotations set, or inherited
+// without any, and a message when it ignored them.
+func overrideResponseHeaders(inherited map[string]string, annotations map[string]string) (map[string]string, string) {
+	value, set := annotations[ResponseHeadersAnnotation]
+	if !set {
+		return inherited, ""
+	}
+	headers := map[string]string{}
+	for line := range strings.Lines(value) {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		name, value, found := strings.Cut(line, ":")
+		name, value = http.CanonicalHeaderKey(strings.TrimSpace(name)), strings.TrimSpace(value)
+		problem := ""
+		switch _, repeated := headers[name]; {
+		case !found || value == "" || !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value):
+			problem = "is not 'Name: value'"
+		case strings.ContainsAny(value, "{}"):
+			problem = "holds { or }"
+		case repeated:
+			problem = "sets a header twice"
+		}
+		if problem != "" {
+			return inherited, fmt.Sprintf("%s is ignored: %.40q %s", ResponseHeadersAnnotation, line, problem)
+		}
+		headers[name] = value
+	}
+	return headers, ""
+}
+
+// joinMessages joins the messages that are not empty.
+func joinMessages(messages ...string) string {
+	return strings.Join(slices.DeleteFunc(messages, func(m string) bool { return m == "" }), "; ")
 }
 
 // headerNames returns the names in a comma-separated list, or the first entry

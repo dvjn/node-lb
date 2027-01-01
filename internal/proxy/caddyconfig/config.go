@@ -135,7 +135,8 @@ type handler struct {
 	StatusCode int `json:"status_code,omitempty"`
 	Headers    any `json:"headers,omitempty"` // map[string][]string, or *proxyHeaders
 
-	Request *headerOps `json:"request,omitempty"`
+	Request  *headerOps       `json:"request,omitempty"`
+	Response *responseHeaders `json:"response,omitempty"`
 
 	Upstreams     []upstream     `json:"upstreams,omitempty"`
 	LoadBalancing *loadBalancing `json:"load_balancing,omitempty"`
@@ -154,6 +155,17 @@ type headerOps struct {
 
 type proxyHeaders struct {
 	Request headerOps `json:"request"`
+}
+
+type responseHeaders struct {
+	Set      map[string][]string `json:"set"`
+	Deferred bool                `json:"deferred"`
+	Require  responseMatcher     `json:"require"`
+}
+
+type responseMatcher struct {
+	StatusCode []int               `json:"status_code"`
+	Headers    map[string][]string `json:"headers"`
 }
 
 type upstream struct {

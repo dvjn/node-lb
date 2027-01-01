@@ -55,6 +55,8 @@ type Host struct {
 	Hostname string
 	// Certificate is set on every host of an HTTPS server.
 	Certificate *Certificate
+	// ResponseHeaders are added to HTTPS responses that lack them.
+	ResponseHeaders map[string]string
 	// AccessLog is for requests no route matches; nil is the default.
 	AccessLog *AccessLog
 	// Routes are in precedence order; a request no route matches gets 404.

@@ -123,3 +123,45 @@ func TestIgnoredSettingsAreReported(t *testing.T) {
 		t.Error("a wrong value made an object refused")
 	}
 }
+
+func TestResponseHeaderSettings(t *testing.T) {
+	inherited := map[string]string{"X-Class": "1"}
+	for name, tc := range map[string]struct {
+		value   string
+		want    map[string]string
+		ignored string
+	}{
+		"replaces the class's": {value: "strict-transport-security: max-age=1; preload\n\n  X-Content-Type-Options:nosniff  ",
+			want: map[string]string{"Strict-Transport-Security": "max-age=1; preload", "X-Content-Type-Options": "nosniff"}},
+		"empty adds none":       {value: "", want: map[string]string{}},
+		"no value":              {value: "X-A: b\nX-B", want: inherited, ignored: "Name: value"},
+		"name with a space":     {value: "X A: b", want: inherited, ignored: "Name: value"},
+		"Caddy placeholder":     {value: "X-A: {env.SECRET}", want: inherited, ignored: "{ or }"},
+		"the same header twice": {value: "X-A: b\nx-a: c", want: inherited, ignored: "twice"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			class, gw := ourClass(), gateway("apps", "web", "", 0, httpListener("http", 80, ""))
+			class.Annotations = map[string]string{ResponseHeadersAnnotation: "X-Class: 1"}
+			gw.Annotations = map[string]string{ResponseHeadersAnnotation: tc.value}
+			sibling := gateway("apps", "sibling", "", 1, httpListener("http", 81, ""))
+			m := Resolve(Snapshot{GatewayClasses: []gatewayv1.GatewayClass{class}, Gateways: []gatewayv1.Gateway{gw, sibling}}, testOptions)
+			servers := m.Plan().Groups[0].Servers
+			if got := servers[0].Hosts[0].ResponseHeaders; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("headers = %v, want %v", got, tc.want)
+			}
+			if got := servers[1].Hosts[0].ResponseHeaders; !reflect.DeepEqual(got, inherited) {
+				t.Errorf("the class's other Gateway got %v", got)
+			}
+			if got := findGateway(t, m, "apps", "web"); !got.Served() || (tc.ignored == "") != (got.Message == "") || !strings.Contains(got.Message, tc.ignored) {
+				t.Errorf("message = %q, want %q", got.Message, tc.ignored)
+			}
+		})
+	}
+	r := route("apps", "app", nil, []gatewayv1.ParentReference{parent("", "web")}, backendRule())
+	r.Annotations = map[string]string{ResponseHeadersAnnotation: "X-A: b"}
+	m := Resolve(Snapshot{GatewayClasses: []gatewayv1.GatewayClass{ourClass()}, Gateways: []gatewayv1.Gateway{gateway("apps", "web", "", 0, httpListener("http", 80, ""))},
+		HTTPRoutes: []gatewayv1.HTTPRoute{r}}, testOptions)
+	if p := findRoute(t, m, "apps", "app").Parents[0]; !p.Accepted || !strings.Contains(p.Message, "only a GatewayClass or Gateway") {
+		t.Errorf("route: %+v", p)
+	}
+}

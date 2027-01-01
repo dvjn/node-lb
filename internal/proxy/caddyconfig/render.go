@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -192,6 +193,9 @@ func renderServer(name string, planned proxy.Server, internal int32, streamClose
 		if logger != name {
 			group.Handle = append(group.Handle, logAs(logger))
 		}
+		if planned.Protocol == proxy.HTTPS {
+			group.Handle = append(group.Handle, defaultHeaders(host.ResponseHeaders)...)
+		}
 		routes := hostRoutes(host, planned, streamCloseDelay)
 		for i, r := range host.Routes {
 			if own := logs.logger(name, r.AccessLog); own != logger {
@@ -285,6 +289,10 @@ func bouncer(cs *CrowdSec) route {
 	return r
 }
 
+// withContent lists every status but 1xx and 304 Not Modified, whose headers
+// would replace those of the response the client has stored.
+var withContent = []int{2, 300, 301, 302, 303, 305, 307, 308, 4, 5}
+
 // clientAddressHeaders can name the client's address or port to a backend,
 // next to the X-Forwarded-For, -Proto and -Host that Caddy itself replaces.
 var clientAddressHeaders = []string{"Forwarded", "X-Forwarded-Port", "True-Client-IP", "CF-Connecting-IP"}
@@ -297,6 +305,19 @@ func dropForgedHeaders(trusted []string) route {
 		r.Match = []matcher{{Not: []matcher{{RemoteIP: &remoteIP{Ranges: trusted}}}}}
 	}
 	return r
+}
+
+// defaultHeaders sets each header on responses that lack it.
+func defaultHeaders(headers map[string]string) []handler {
+	var handlers []handler
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		handlers = append(handlers, handler{Handler: "headers", Response: &responseHeaders{
+			Set:      map[string][]string{name: {headers[name]}},
+			Deferred: true,
+			Require:  responseMatcher{StatusCode: withContent, Headers: map[string][]string{name: nil}},
+		}})
+	}
+	return handlers
 }
 
 func notFound() route {

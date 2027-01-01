@@ -27,7 +27,10 @@ func Resolve(s Snapshot, o Options) Model {
 			resolved.Reason = string(gatewayv1.GatewayClassReasonInvalidParameters)
 			resolved.Message = "parametersRef is not supported"
 		} else {
-			resolved.AccessLog, resolved.Message = overrideAccessLog(nil, class.Annotations)
+			var ignoredLog, ignoredHeaders string
+			resolved.AccessLog, ignoredLog = overrideAccessLog(nil, class.Annotations)
+			resolved.ResponseHeaders, ignoredHeaders = overrideResponseHeaders(nil, class.Annotations)
+			resolved.Message = joinMessages(ignoredLog, ignoredHeaders)
 		}
 		m.Classes[class.Name] = resolved
 	}
@@ -95,7 +98,10 @@ func resolveGateway(gateway *gatewayv1.Gateway, class *Class, secrets map[types.
 		resolved.Reason = string(gatewayv1.GatewayReasonListenersNotValid)
 		resolved.Message = "spec.tls is not supported"
 	default:
-		resolved.AccessLog, resolved.Message = overrideAccessLog(class.AccessLog, gateway.Annotations)
+		var ignoredLog, ignoredHeaders string
+		resolved.AccessLog, ignoredLog = overrideAccessLog(class.AccessLog, gateway.Annotations)
+		resolved.ResponseHeaders, ignoredHeaders = overrideResponseHeaders(class.ResponseHeaders, gateway.Annotations)
+		resolved.Message = joinMessages(ignoredLog, ignoredHeaders)
 	}
 	resolved.Listeners = resolveListeners(gateway, secrets)
 	return resolved

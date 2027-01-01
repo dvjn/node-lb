@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
+	"github.com/dvjn/node-lb/internal/proxy/gatewayapi"
 )
 
 // startEdge serves handler behind a.example and returns a function that
@@ -49,6 +50,70 @@ func startEdge(t *testing.T, edge caddyconfig.Options, handler http.HandlerFunc)
 func httpsClient(sni string, http2 bool) *http.Client {
 	return &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: http2, DisableKeepAlives: !http2,
 		TLSClientConfig: &tls.Config{ServerName: sni, InsecureSkipVerify: true}}}
+}
+
+// Invariant: default headers fill gaps in HTTPS responses of their Gateway, and
+// change nothing else.
+func TestDefaultResponseHeaders(t *testing.T) {
+	f, reload := startEdge(t, caddyconfig.Options{},
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("If-None-Match") != "" {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("Referrer-Policy", "no-referrer")
+		})
+
+	f.adjust = func(s *gatewayapi.Snapshot) {
+		s.Gateways[0].Annotations = map[string]string{gatewayapi.ResponseHeadersAnnotation: "X-Content-Type-Options: nosniff\nReferrer-Policy: strict-origin\n"}
+	}
+	reload()
+
+	check := func(what string, h http.Header, referrer string) {
+		t.Helper()
+		if got := h.Values("Referrer-Policy"); len(got) != 1 || got[0] != referrer {
+			t.Errorf("%s: Referrer-Policy = %q, want only %q", what, got, referrer)
+		}
+		if got := h.Values("X-Content-Type-Options"); len(got) != 1 || got[0] != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q", what, got)
+		}
+	}
+	for what, referrer := range map[string]string{"a.example": "no-referrer", "missing.wild.example": "strict-origin"} {
+		req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/", f.ports["a-https"]), nil)
+		req.Host = what
+		resp, err := httpsClient(what, false).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		check(what, resp.Header, referrer)
+	}
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/", f.ports["a-https"]), nil)
+	req.Host = "a.example"
+	req.Header.Set("If-None-Match", `"x"`)
+	resp, err := httpsClient("a.example", false).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotModified || resp.Header.Get("X-Content-Type-Options") != "" || resp.Header.Get("Referrer-Policy") != "" {
+		t.Errorf("Not Modified = %d %v, want 304 without the default headers", resp.StatusCode, resp.Header)
+	}
+	if _, _, h := get(t, http.DefaultClient, f.ports["a-http"], "same.example", "/"); h.Get("X-Content-Type-Options") != "" {
+		t.Error("a plain HTTP response got the default headers")
+	}
+
+	// c.example is another Gateway's, on the same port.
+	other, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/", f.ports["a-https"]), nil)
+	other.Host = "c.example"
+	resp, err = httpsClient("c.example", false).Do(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("X-Content-Type-Options") != "" {
+		t.Error("a Gateway's headers reached another Gateway on the port")
+	}
 }
 
 // Invariant: a backend learns the client's address from nobody but the peer
