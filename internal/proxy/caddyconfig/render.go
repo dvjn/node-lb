@@ -56,10 +56,10 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 	cfg := config{
 		Admin: admin{Disabled: true, Config: adminConfig{Persist: false}},
 		Logging: logging{Logs: map[string]logConfig{
-			"default": {Exclude: []string{AccessLogger}},
+			"default": {Encoder: withoutSecrets(), Exclude: []string{AccessLogger}},
 			"access": {
 				Writer:  &logModule{Output: "stdout"},
-				Encoder: &logModule{Format: "json"},
+				Encoder: withoutSecrets(),
 				Include: []string{AccessLogger},
 			},
 		}},

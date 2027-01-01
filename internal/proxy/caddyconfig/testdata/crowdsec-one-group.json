@@ -12,13 +12,62 @@
           "output": "stdout"
         },
         "encoder": {
-          "format": "json"
+          "format": "filter",
+          "fields": {
+            "request\u003eheaders": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "User-Agent"
+              ]
+            },
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "(?i)([?\u0026](?:code|[^=\u0026]*(?:key|token|secret|password|passwd|pwd|pass|auth|authorization|signature|sig|credentials?|session|jwt|ticket)(?:_hint)?(?:\\[[^=\u0026]*\\]|%5b[^=\u0026]*)?)=)[^\u0026]*",
+              "value": "${1}REDACTED"
+            },
+            "resp_headers": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "Www-Authenticate"
+              ]
+            }
+          }
         },
         "include": [
           "http.log.access"
         ]
       },
       "default": {
+        "encoder": {
+          "format": "filter",
+          "fields": {
+            "request\u003eheaders": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "User-Agent"
+              ]
+            },
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "(?i)([?\u0026](?:code|[^=\u0026]*(?:key|token|secret|password|passwd|pwd|pass|auth|authorization|signature|sig|credentials?|session|jwt|ticket)(?:_hint)?(?:\\[[^=\u0026]*\\]|%5b[^=\u0026]*)?)=)[^\u0026]*",
+              "value": "${1}REDACTED"
+            },
+            "resp_headers": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "Www-Authenticate"
+              ]
+            }
+          }
+        },
         "exclude": [
           "http.log.access"
         ]

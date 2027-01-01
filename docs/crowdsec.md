@@ -11,15 +11,22 @@ Caddy module, built into the proxy. It is off unless you configure it.
 Each proxy pod writes one JSON line per request to its standard output, in
 Caddy's access log format. The proxy's own logs go to standard error.
 
-    {"level":"info","ts":1797009241.75,"logger":"http.log.access.public:443","msg":"handled request","request":{"remote_ip":"198.51.100.7","client_ip":"198.51.100.7","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/","headers":{...}},"status":200,...}
+    {"level":"info","ts":1797009241.75,"logger":"http.log.access.public:443","msg":"handled request","request":{"remote_ip":"198.51.100.7","client_ip":"198.51.100.7","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/","headers":{"User-Agent":["curl/8.17.0"]}},"status":200,...}
 
 - `logger` is `http.log.access.<group>:<port>`: the node-lb group and the
   listener port that served the request.
 - `request.client_ip` is the client's address. The group Services use
   `externalTrafficPolicy: Local`, so it is the address the client connected
   from.
-- The values of the `Cookie`, `Set-Cookie`, `Authorization` and
-  `Proxy-Authorization` headers are logged as `REDACTED`.
+- `request.headers` holds only `Content-Length`, `Content-Type` and
+  `User-Agent`, and `resp_headers` only `Content-Length`, `Content-Type` and
+  `Www-Authenticate`. No other header is logged, because any of them can hold
+  a secret.
+- In `request.uri`, the values of query parameters whose names say they hold
+  a secret, such as `api_key`, `access_token`, `code` and `X-Amz-Signature`,
+  are logged as `REDACTED`. Secrets in the path, such as share links, are
+  logged as they are.
+- The same rules apply to the requests in the proxy's own logs.
 
 Read them with:
 
