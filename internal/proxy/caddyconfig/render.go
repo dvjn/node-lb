@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -17,6 +18,11 @@ import (
 // reloads.
 const GracePeriod = 10 * time.Second
 
+// StreamCloseDelay is how long connections such as WebSockets stay open after
+// a reload replaced the config they started under. Without it every reload,
+// so every change to any route or backend, would cut all of them.
+const StreamCloseDelay = time.Hour
+
 // AccessLogger names the loggers of the access logs; each server logs as
 // AccessLogger.<group>:<port>.
 const AccessLogger = "http.log.access"
@@ -26,6 +32,23 @@ type Options struct {
 	DataDir string
 	// CrowdSec, when set, bounces requests to some groups.
 	CrowdSec *CrowdSec
+	// TrustedProxies are the address ranges whose X-Forwarded-* headers are
+	// believed. Everyone else's are replaced.
+	TrustedProxies []string
+	// ResponseHeaders are added to every response of the HTTPS servers that
+	// does not already have them.
+	ResponseHeaders map[string]string
+	// TLSPassthrough, when set, hands some TLS connections to another server.
+	TLSPassthrough *TLSPassthrough
+}
+
+// TLSPassthrough passes connections to the HTTPS servers through to Upstream,
+// still encrypted, when their server name matches ServerNames and the client
+// does not offer HTTP in its ALPN.
+type TLSPassthrough struct {
+	ServerNames string
+	// Upstream is a host:port, resolved on every connection.
+	Upstream string
 }
 
 // CrowdSec runs a CrowdSec bouncer in front of every route of Groups. It
@@ -107,6 +130,18 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 			srv.Logs = serverLogs{DefaultLoggerName: name}
 			if cs := opts.CrowdSec; cs != nil && slices.Contains(cs.Groups, group.Name) {
 				srv.Routes = append([]route{bouncer(cs)}, srv.Routes...)
+			}
+			if len(opts.TrustedProxies) > 0 {
+				srv.TrustedProxies = &ipRanges{Source: "static", Ranges: opts.TrustedProxies}
+				srv.TrustedProxiesStrict = 1
+			}
+			if planned.Protocol == proxy.HTTPS {
+				if len(opts.ResponseHeaders) > 0 {
+					srv.Routes = append([]route{defaultHeaders(opts.ResponseHeaders)}, srv.Routes...)
+				}
+				if opts.TLSPassthrough != nil {
+					srv.ListenerWrappers = passthrough(opts.TLSPassthrough)
+				}
 			}
 			cfg.Apps.HTTP.Servers[name] = srv
 			for _, host := range planned.Hosts {
@@ -243,6 +278,8 @@ func actionHandler(action proxy.Action, planned proxy.Server) handler {
 		LoadBalancing: &loadBalancing{SelectionPolicy: selectionPolicy{Policy: "round_robin"}, Retries: 2},
 		HealthChecks:  &healthChecks{Passive: passiveHealthChecks{FailDuration: "10s", MaxFails: 1}},
 		Transport:     &transport{Protocol: "http", KeepAlive: keepAlive{IdleTimeout: "5s"}},
+
+		StreamCloseDelay: StreamCloseDelay.String(),
 	}
 	for _, u := range action.Proxy.Endpoints {
 		h.Upstreams = append(h.Upstreams, upstream{Dial: u.Addr.String()})
@@ -263,6 +300,32 @@ func bouncer(cs *CrowdSec) route {
 		r.Handle = append(r.Handle, handler{Handler: "appsec"})
 	}
 	return r
+}
+
+// defaultHeaders sets each header on responses that lack it.
+func defaultHeaders(headers map[string]string) route {
+	var r route
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		r.Handle = append(r.Handle, handler{Handler: "headers", Response: &responseHeaders{
+			Set:      map[string][]string{name: {headers[name]}},
+			Deferred: true,
+			Require:  responseMatcher{Headers: map[string][]string{name: nil}},
+		}})
+	}
+	return r
+}
+
+func passthrough(p *TLSPassthrough) []wrapper {
+	return []wrapper{
+		{Wrapper: "layer4", Routes: []l4Route{{
+			Match: []l4Matcher{{
+				TLS: &helloMatcher{SNIRegexp: &regexpMatcher{Pattern: p.ServerNames}},
+				Not: []l4Matcher{{TLS: &helloMatcher{ALPN: []string{"h2", "http/1.1"}}}},
+			}},
+			Handle: []l4Proxy{{Handler: "proxy", Upstreams: []l4Upstream{{Dial: []string{p.Upstream}}}}},
+		}}},
+		{Wrapper: "tls"},
+	}
 }
 
 func notFound() route {

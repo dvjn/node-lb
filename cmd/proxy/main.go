@@ -23,7 +23,6 @@ import (
 
 	"github.com/dvjn/node-lb/internal/proxy"
 	"github.com/dvjn/node-lb/internal/proxy/caddy"
-	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 	"github.com/dvjn/node-lb/internal/proxy/gatewayapi"
 	"github.com/dvjn/node-lb/internal/proxy/gatewayapi/cluster"
 	"github.com/dvjn/node-lb/internal/proxy/serve"
@@ -38,6 +37,11 @@ func main() {
 	flag.StringVar(&bouncer.appSecURL, "crowdsec-appsec-url", "", "CrowdSec AppSec component URL; when set, protected groups also check every request with AppSec")
 	flag.StringVar(&bouncer.groups, "crowdsec-groups", "", "comma-separated node-lb groups whose requests CrowdSec bounces")
 	flag.StringVar(&bouncer.apiKeyFile, "crowdsec-api-key-file", "", "file holding the CrowdSec bouncer API key; without it the key is read from $"+crowdSecAPIKeyEnv)
+	var edge edgeFlags
+	flag.StringVar(&edge.trustedProxies, "trusted-proxies", "", "comma-separated addresses or CIDRs whose X-Forwarded-* headers are believed")
+	flag.Func("default-response-header", "a 'Name: value' header added to HTTPS responses that lack it; repeat it for more headers", edge.addHeader)
+	flag.StringVar(&edge.passthroughNames, "tls-passthrough-names", "", "regular expression of TLS server names to pass through to -tls-passthrough-upstream when the client offers no HTTP protocol")
+	flag.StringVar(&edge.passthroughUpstream, "tls-passthrough-upstream", "", "host:port that gets the connections -tls-passthrough-names matches")
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
@@ -67,6 +71,13 @@ func main() {
 		logger.Info("CrowdSec bouncer enabled", "lapiURL", crowdSec.APIURL, "appSecURL", crowdSec.AppSecURL,
 			"groups", crowdSec.Groups, "apiKey", bouncer.keySource())
 	}
+
+	caddyOptions, err := edge.options()
+	if err != nil {
+		logger.Error(err, "invalid flags")
+		os.Exit(1)
+	}
+	caddyOptions.DataDir, caddyOptions.CrowdSec = *dataDir, crowdSec
 
 	restConfig := ctrl.GetConfigOrDie()
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(restConfig)
@@ -109,7 +120,7 @@ func main() {
 		Loader:  caddyRuntime,
 		Options: gatewayapi.Options{ControllerName: gatewayv1.GatewayController(*controllerName)},
 		Proxy:   proxy.Options{Namespace: namespace},
-		Caddy:   caddyconfig.Options{DataDir: *dataDir, CrowdSec: crowdSec},
+		Caddy:   caddyOptions,
 	}
 	if err := server.SetupWithManager(manager); err != nil {
 		logger.Error(err, "unable to set up serve reconciler")

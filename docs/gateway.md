@@ -289,3 +289,44 @@ avoid the interruption, annotate those three objects with
 `kustomize.toolkit.fluxcd.io/prune: disabled` before the upgrade; the
 controller still removes the Role and RoleBinding when they are no longer
 needed.
+
+## Proxy-wide settings
+
+These are flags of the proxy, set on the `node-lb-proxy` DaemonSet. They apply
+to every Gateway in every group.
+
+### Trusted proxies
+
+The proxy replaces the `X-Forwarded-*` headers a client sends. When another
+proxy of yours sits in front, name its addresses, and its headers are kept:
+
+    -trusted-proxies=192.0.2.10,2001:db8::/64
+
+The client address is then the last address in `X-Forwarded-For` that is not a
+trusted proxy. CrowdSec and the access log use it too.
+
+### Default response headers
+
+    -default-response-header=Strict-Transport-Security: max-age=31536000
+    -default-response-header=X-Content-Type-Options: nosniff
+
+Each header is added to the responses of HTTPS listeners, including errors,
+when the response does not have it. A header the backend sends always wins.
+
+### Non-HTTP clients on an HTTPS port
+
+    -tls-passthrough-names=^[a-z]+-[0-9]+\.dev\.example\.com$
+    -tls-passthrough-upstream=devices.infra.svc.cluster.local:8443
+
+A TLS connection whose server name matches the expression, from a client that
+offers neither `h2` nor `http/1.1` in ALPN, is passed to the upstream still
+encrypted. The upstream ends the TLS and needs the certificate. All other
+connections are served as HTTPS. Some HTTP clients offer no ALPN, so match only
+names where this is right, and have the upstream serve HTTP as well if needed.
+CrowdSec does not see these connections.
+
+## Long connections
+
+A change to a route, certificate or backend reloads the proxy's config.
+Responses in progress finish, and WebSockets stay open for an hour after the
+reload before they are closed. Restarting a proxy pod closes them.

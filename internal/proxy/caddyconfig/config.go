@@ -73,10 +73,48 @@ type server struct {
 	Listen                []string    `json:"listen"`
 	Protocols             []string    `json:"protocols"`
 	AutomaticHTTPS        autoHTTPS   `json:"automatic_https"`
+	ListenerWrappers      []wrapper   `json:"listener_wrappers,omitempty"`
+	TrustedProxies        *ipRanges   `json:"trusted_proxies,omitempty"`
+	TrustedProxiesStrict  int         `json:"trusted_proxies_strict,omitempty"`
 	StrictSNIHost         bool        `json:"strict_sni_host,omitempty"`
 	TLSConnectionPolicies []tlsPolicy `json:"tls_connection_policies,omitempty"`
 	Routes                []route     `json:"routes"`
 	Logs                  serverLogs  `json:"logs"`
+}
+
+type ipRanges struct {
+	Source string   `json:"source"`
+	Ranges []string `json:"ranges"`
+}
+
+// wrapper is the layer4 or the tls listener wrapper; only layer4 has routes.
+type wrapper struct {
+	Wrapper string    `json:"wrapper"`
+	Routes  []l4Route `json:"routes,omitempty"`
+}
+
+type l4Route struct {
+	Match  []l4Matcher `json:"match"`
+	Handle []l4Proxy   `json:"handle"`
+}
+
+type l4Matcher struct {
+	TLS *helloMatcher `json:"tls,omitempty"`
+	Not []l4Matcher   `json:"not,omitempty"`
+}
+
+type helloMatcher struct {
+	SNIRegexp *regexpMatcher `json:"sni_regexp,omitempty"`
+	ALPN      []string       `json:"alpn,omitempty"`
+}
+
+type l4Proxy struct {
+	Handler   string       `json:"handler"`
+	Upstreams []l4Upstream `json:"upstreams"`
+}
+
+type l4Upstream struct {
+	Dial []string `json:"dial"`
 }
 
 type serverLogs struct {
@@ -111,7 +149,7 @@ type regexpMatcher struct {
 	Pattern string `json:"pattern"`
 }
 
-// handler holds the fields of the subroute, static_response and
+// handler holds the fields of the subroute, static_response, headers and
 // reverse_proxy handlers; each renders only its own. The crowdsec and
 // appsec handlers have no fields.
 type handler struct {
@@ -122,10 +160,24 @@ type handler struct {
 	StatusCode int                 `json:"status_code,omitempty"`
 	Headers    map[string][]string `json:"headers,omitempty"`
 
+	Response *responseHeaders `json:"response,omitempty"`
+
 	Upstreams     []upstream     `json:"upstreams,omitempty"`
 	LoadBalancing *loadBalancing `json:"load_balancing,omitempty"`
 	HealthChecks  *healthChecks  `json:"health_checks,omitempty"`
 	Transport     *transport     `json:"transport,omitempty"`
+
+	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
+}
+
+type responseHeaders struct {
+	Set      map[string][]string `json:"set"`
+	Deferred bool                `json:"deferred"`
+	Require  responseMatcher     `json:"require"`
+}
+
+type responseMatcher struct {
+	Headers map[string][]string `json:"headers"`
 }
 
 type upstream struct {

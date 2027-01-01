@@ -1,0 +1,369 @@
+{
+  "admin": {
+    "disabled": true,
+    "config": {
+      "persist": false
+    }
+  },
+  "logging": {
+    "logs": {
+      "access": {
+        "writer": {
+          "output": "stdout"
+        },
+        "encoder": {
+          "format": "filter",
+          "fields": {
+            "request\u003eheaders": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "User-Agent"
+              ]
+            },
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "(?i)([?\u0026](?:code|[^=\u0026]*(?:key|token|secret|password|passwd|pwd|pass|auth|authorization|signature|sig|credentials?|session|jwt|ticket)(?:_hint)?(?:\\[[^=\u0026]*\\]|%5b[^=\u0026]*)?)=)[^\u0026]*",
+              "value": "${1}REDACTED"
+            },
+            "resp_headers": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "Www-Authenticate"
+              ]
+            }
+          }
+        },
+        "include": [
+          "http.log.access"
+        ]
+      },
+      "default": {
+        "encoder": {
+          "format": "filter",
+          "fields": {
+            "request\u003eheaders": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "User-Agent"
+              ]
+            },
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "(?i)([?\u0026](?:code|[^=\u0026]*(?:key|token|secret|password|passwd|pwd|pass|auth|authorization|signature|sig|credentials?|session|jwt|ticket)(?:_hint)?(?:\\[[^=\u0026]*\\]|%5b[^=\u0026]*)?)=)[^\u0026]*",
+              "value": "${1}REDACTED"
+            },
+            "resp_headers": {
+              "filter": "header_allow_list",
+              "names": [
+                "Content-Length",
+                "Content-Type",
+                "Www-Authenticate"
+              ]
+            }
+          }
+        },
+        "exclude": [
+          "http.log.access"
+        ]
+      }
+    }
+  },
+  "storage": {
+    "module": "file_system",
+    "root": "/var/lib/node-lb-proxy"
+  },
+  "apps": {
+    "http": {
+      "grace_period": "10s",
+      "servers": {
+        "default:443": {
+          "listen": [
+            ":10544"
+          ],
+          "protocols": [
+            "h1",
+            "h2"
+          ],
+          "automatic_https": {
+            "disable": true
+          },
+          "listener_wrappers": [
+            {
+              "wrapper": "layer4",
+              "routes": [
+                {
+                  "match": [
+                    {
+                      "tls": {
+                        "sni_regexp": {
+                          "pattern": "^[a-z]+-[0-9]+\\.example$"
+                        }
+                      },
+                      "not": [
+                        {
+                          "tls": {
+                            "alpn": [
+                              "h2",
+                              "http/1.1"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "proxy",
+                      "upstreams": [
+                        {
+                          "dial": [
+                            "devices.edge:8443"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "wrapper": "tls"
+            }
+          ],
+          "trusted_proxies": {
+            "source": "static",
+            "ranges": [
+              "192.0.2.1/32"
+            ]
+          },
+          "trusted_proxies_strict": 1,
+          "strict_sni_host": true,
+          "tls_connection_policies": [
+            {
+              "certificate_selection": {
+                "any_tag": [
+                  "apps/site/https"
+                ]
+              }
+            }
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "headers",
+                  "response": {
+                    "set": {
+                      "Referrer-Policy": [
+                        "no-referrer"
+                      ]
+                    },
+                    "deferred": true,
+                    "require": {
+                      "headers": {
+                        "Referrer-Policy": null
+                      }
+                    }
+                  }
+                },
+                {
+                  "handler": "headers",
+                  "response": {
+                    "set": {
+                      "X-Content-Type-Options": [
+                        "nosniff"
+                      ]
+                    },
+                    "deferred": true,
+                    "require": {
+                      "headers": {
+                        "X-Content-Type-Options": null
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "app.example"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "host": [
+                            "app.example"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "10.0.0.1:8080"
+                            },
+                            {
+                              "dial": "10.0.0.2:8080"
+                            }
+                          ],
+                          "load_balancing": {
+                            "selection_policy": {
+                              "policy": "round_robin"
+                            },
+                            "retries": 2
+                          },
+                          "health_checks": {
+                            "passive": {
+                              "fail_duration": "10s",
+                              "max_fails": 1
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "keep_alive": {
+                              "idle_timeout": "5s"
+                            }
+                          },
+                          "stream_close_delay": "1h0m0s"
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404
+                }
+              ]
+            }
+          ],
+          "logs": {
+            "default_logger_name": "default:443"
+          }
+        },
+        "default:80": {
+          "listen": [
+            ":17443"
+          ],
+          "protocols": [
+            "h1"
+          ],
+          "automatic_https": {
+            "disable": true
+          },
+          "trusted_proxies": {
+            "source": "static",
+            "ranges": [
+              "192.0.2.1/32"
+            ]
+          },
+          "trusted_proxies_strict": 1,
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "app.example"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "host": [
+                            "app.example"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 301,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}{http.request.uri}"
+                            ]
+                          }
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404
+                }
+              ]
+            }
+          ],
+          "logs": {
+            "default_logger_name": "default:80"
+          }
+        }
+      }
+    },
+    "tls": {
+      "certificates": {
+        "load_pem": [
+          {
+            "certificate": "CERT apps/site/https",
+            "key": "KEY apps/site/https",
+            "tags": [
+              "apps/site/https"
+            ]
+          }
+        ]
+      },
+      "disable_ocsp_stapling": true,
+      "disable_storage_check": true,
+      "disable_storage_clean": true
+    }
+  }
+}

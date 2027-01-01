@@ -134,7 +134,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1h0m0s"
                         }
                       ],
                       "terminal": true
@@ -175,7 +176,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1h0m0s"
                         }
                       ],
                       "terminal": true
@@ -216,7 +218,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1h0m0s"
                         }
                       ],
                       "terminal": true
@@ -260,7 +263,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1h0m0s"
                         }
                       ],
                       "terminal": true
@@ -303,7 +307,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1h0m0s"
                         }
                       ],
                       "terminal": true
@@ -337,7 +342,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1h0m0s"
                         }
                       ],
                       "terminal": true

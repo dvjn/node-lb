@@ -249,6 +249,17 @@ func TestRenderGolden(t *testing.T) {
 			checkGolden(t, name, got)
 		})
 	}
+	t.Run("edge", func(t *testing.T) {
+		m, ports := scenario(t, scenarios["http-https-redirect"])
+		got, err := Render(m, ports, Options{DataDir: "/var/lib/node-lb-proxy",
+			TrustedProxies:  []string{"192.0.2.1/32"},
+			ResponseHeaders: map[string]string{"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"},
+			TLSPassthrough:  &TLSPassthrough{ServerNames: `^[a-z]+-[0-9]+\.example$`, Upstream: "devices.edge:8443"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkGolden(t, "edge", got)
+	})
 	for name, golden := range crowdSecGoldens {
 		t.Run(name, func(t *testing.T) {
 			m, ports := scenario(t, scenarios[golden.scenario])

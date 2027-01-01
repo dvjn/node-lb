@@ -84,6 +84,7 @@ type fixture struct {
 	secrets   map[string]corev1.Secret
 	ports     map[string]int32
 	crowdsec  *caddyconfig.CrowdSec
+	edge      caddyconfig.Options
 }
 
 // newFixture isolates Caddy's home and starts two upstreams that echo their
@@ -241,7 +242,9 @@ func (f *fixture) render(dataDir string) []byte {
 		"default":  {80: f.ports["a-http"], 443: f.ports["a-https"]},
 		"internal": {80: f.ports["b-http"], 443: f.ports["b-https"]},
 	}
-	cfg, err := caddyconfig.Render(m.Plan(), ports, caddyconfig.Options{DataDir: dataDir, CrowdSec: f.crowdsec})
+	opts := f.edge
+	opts.DataDir, opts.CrowdSec = dataDir, f.crowdsec
+	cfg, err := caddyconfig.Render(m.Plan(), ports, opts)
 	if err != nil {
 		f.t.Fatal(err)
 	}
