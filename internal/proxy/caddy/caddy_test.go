@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -117,14 +118,21 @@ func newFixture(t *testing.T) (f *fixture, home, dataDir string) {
 	return f, home, dataDir
 }
 
+var lastPort = 10000 + mathrand.IntN(10000)
+
+// freePort stays below the ephemeral ports, which the tests' own connections
+// could take before Caddy listens.
 func freePort(t *testing.T) int32 {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 1000 {
+		lastPort++
+		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", lastPort)); err == nil {
+			l.Close()
+			return int32(lastPort)
+		}
 	}
-	defer l.Close()
-	return int32(l.Addr().(*net.TCPAddr).Port)
+	t.Fatal("no free port")
+	return 0
 }
 
 func certificate(t *testing.T, host string, serial int64) ([]byte, []byte) {
