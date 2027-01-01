@@ -18,11 +18,6 @@ import (
 // reloads.
 const GracePeriod = 10 * time.Second
 
-// StreamCloseDelay is how long connections such as WebSockets stay open after
-// a reload replaced the config they started under. Without it every reload,
-// so every change to any route or backend, would cut all of them.
-const StreamCloseDelay = time.Hour
-
 // AccessLogger names the loggers of the access logs; each server logs as
 // AccessLogger.<group>:<port>.
 const AccessLogger = "http.log.access"
@@ -38,17 +33,10 @@ type Options struct {
 	// ResponseHeaders are added to every response of the HTTPS servers that
 	// does not already have them.
 	ResponseHeaders map[string]string
-	// TLSPassthrough, when set, hands some TLS connections to another server.
-	TLSPassthrough *TLSPassthrough
-}
-
-// TLSPassthrough passes connections to the HTTPS servers through to Upstream,
-// still encrypted, when their server name matches ServerNames and the client
-// does not offer HTTP in its ALPN.
-type TLSPassthrough struct {
-	ServerNames string
-	// Upstream is a host:port, resolved on every connection.
-	Upstream string
+	// StreamCloseDelay is how long connections such as WebSockets stay open
+	// after a reload replaced the config they started under, and with them
+	// that config. At zero every change to any route or backend cuts them.
+	StreamCloseDelay time.Duration
 }
 
 // CrowdSec runs a CrowdSec bouncer in front of every route of Groups. It
@@ -123,11 +111,12 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 				return nil, fmt.Errorf("internal port %d is assigned to both %s and %s", internal, other, name)
 			}
 			listening[internal] = name
-			srv, err := renderServer(planned, internal)
+			srv, err := renderServer(planned, internal, opts.StreamCloseDelay)
 			if err != nil {
 				return nil, fmt.Errorf("server %s: %w", name, err)
 			}
 			srv.Logs = serverLogs{DefaultLoggerName: name}
+			srv.Routes = append([]route{dropForgedHeaders(opts.TrustedProxies)}, srv.Routes...)
 			if cs := opts.CrowdSec; cs != nil && slices.Contains(cs.Groups, group.Name) {
 				srv.Routes = append([]route{bouncer(cs)}, srv.Routes...)
 			}
@@ -138,9 +127,6 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 			if planned.Protocol == proxy.HTTPS {
 				if len(opts.ResponseHeaders) > 0 {
 					srv.Routes = append([]route{defaultHeaders(opts.ResponseHeaders)}, srv.Routes...)
-				}
-				if opts.TLSPassthrough != nil {
-					srv.ListenerWrappers = passthrough(opts.TLSPassthrough)
 				}
 			}
 			cfg.Apps.HTTP.Servers[name] = srv
@@ -192,7 +178,7 @@ func UnservedProtectedGroups(plan proxy.Plan, ports proxy.PortMap, cs *CrowdSec)
 	return unserved
 }
 
-func renderServer(planned proxy.Server, internal int32) (*server, error) {
+func renderServer(planned proxy.Server, internal int32, streamCloseDelay time.Duration) (*server, error) {
 	srv := &server{
 		Listen:         []string{fmt.Sprintf(":%d", internal)},
 		Protocols:      []string{"h1"},
@@ -216,7 +202,7 @@ func renderServer(planned proxy.Server, internal int32) (*server, error) {
 	}
 	for _, host := range planned.Hosts {
 		group := route{
-			Handle:   []handler{{Handler: "subroute", Routes: append(hostRoutes(host, planned), notFound())}},
+			Handle:   []handler{{Handler: "subroute", Routes: append(hostRoutes(host, planned, streamCloseDelay), notFound())}},
 			Terminal: true,
 		}
 		if host.Hostname != "" {
@@ -228,10 +214,10 @@ func renderServer(planned proxy.Server, internal int32) (*server, error) {
 	return srv, nil
 }
 
-func hostRoutes(host proxy.Host, planned proxy.Server) []route {
+func hostRoutes(host proxy.Host, planned proxy.Server, streamCloseDelay time.Duration) []route {
 	var routes []route
 	for _, r := range host.Routes {
-		rendered := route{Handle: []handler{actionHandler(r.Action, planned)}, Terminal: true}
+		rendered := route{Handle: []handler{actionHandler(r.Action, planned, streamCloseDelay)}, Terminal: true}
 		if m, ok := routeMatcher(r); ok {
 			rendered.Match = []matcher{m}
 		}
@@ -265,7 +251,7 @@ func routeMatcher(r proxy.Route) (matcher, bool) {
 	return m, m.Host != nil || m.HeaderRegexp != nil || m.PathRegexp != nil
 }
 
-func actionHandler(action proxy.Action, planned proxy.Server) handler {
+func actionHandler(action proxy.Action, planned proxy.Server, streamCloseDelay time.Duration) handler {
 	switch {
 	case action.Redirect != nil:
 		return handler{Handler: "static_response", StatusCode: action.Redirect.StatusCode,
@@ -279,7 +265,10 @@ func actionHandler(action proxy.Action, planned proxy.Server) handler {
 		HealthChecks:  &healthChecks{Passive: passiveHealthChecks{FailDuration: "10s", MaxFails: 1}},
 		Transport:     &transport{Protocol: "http", KeepAlive: keepAlive{IdleTimeout: "5s"}},
 
-		StreamCloseDelay: StreamCloseDelay.String(),
+		Headers: &proxyHeaders{Request: headerOps{Set: map[string][]string{"X-Real-Ip": {"{http.vars.client_ip}"}}}},
+	}
+	if streamCloseDelay > 0 {
+		h.StreamCloseDelay = streamCloseDelay.String()
 	}
 	for _, u := range action.Proxy.Endpoints {
 		h.Upstreams = append(h.Upstreams, upstream{Dial: u.Addr.String()})
@@ -302,6 +291,24 @@ func bouncer(cs *CrowdSec) route {
 	return r
 }
 
+// withContent lists every status but 1xx and 304 Not Modified, whose headers
+// would replace those of the response the client has stored.
+var withContent = []int{2, 300, 301, 302, 303, 305, 307, 308, 4, 5}
+
+// clientAddressHeaders can name the client's address or port to a backend,
+// next to the X-Forwarded-For, -Proto and -Host that Caddy itself replaces.
+var clientAddressHeaders = []string{"Forwarded", "X-Forwarded-Port", "True-Client-IP", "CF-Connecting-IP"}
+
+// dropForgedHeaders removes clientAddressHeaders from requests that do not
+// come from a trusted proxy.
+func dropForgedHeaders(trusted []string) route {
+	r := route{Handle: []handler{{Handler: "headers", Request: &headerOps{Delete: clientAddressHeaders}}}}
+	if len(trusted) > 0 {
+		r.Match = []matcher{{Not: []matcher{{RemoteIP: &remoteIP{Ranges: trusted}}}}}
+	}
+	return r
+}
+
 // defaultHeaders sets each header on responses that lack it.
 func defaultHeaders(headers map[string]string) route {
 	var r route
@@ -309,23 +316,10 @@ func defaultHeaders(headers map[string]string) route {
 		r.Handle = append(r.Handle, handler{Handler: "headers", Response: &responseHeaders{
 			Set:      map[string][]string{name: {headers[name]}},
 			Deferred: true,
-			Require:  responseMatcher{Headers: map[string][]string{name: nil}},
+			Require:  responseMatcher{StatusCode: withContent, Headers: map[string][]string{name: nil}},
 		}})
 	}
 	return r
-}
-
-func passthrough(p *TLSPassthrough) []wrapper {
-	return []wrapper{
-		{Wrapper: "layer4", Routes: []l4Route{{
-			Match: []l4Matcher{{
-				TLS: &helloMatcher{SNIRegexp: &regexpMatcher{Pattern: p.ServerNames}},
-				Not: []l4Matcher{{TLS: &helloMatcher{ALPN: []string{"h2", "http/1.1"}}}},
-			}},
-			Handle: []l4Proxy{{Handler: "proxy", Upstreams: []l4Upstream{{Dial: []string{p.Upstream}}}}},
-		}}},
-		{Wrapper: "tls"},
-	}
 }
 
 func notFound() route {

@@ -3,11 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"net/textproto"
-	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/net/http/httpguts"
 
@@ -16,7 +15,8 @@ import (
 
 // edgeFlags are the flags that change how every Gateway is served.
 type edgeFlags struct {
-	trustedProxies, passthroughNames, passthroughUpstream string
+	trustedProxies   string
+	streamCloseDelay time.Duration
 
 	headers map[string]string
 }
@@ -41,7 +41,7 @@ func (f *edgeFlags) addHeader(raw string) error {
 }
 
 func (f edgeFlags) options() (caddyconfig.Options, error) {
-	opts := caddyconfig.Options{ResponseHeaders: f.headers}
+	opts := caddyconfig.Options{ResponseHeaders: f.headers, StreamCloseDelay: f.streamCloseDelay}
 	for raw := range strings.SplitSeq(f.trustedProxies, ",") {
 		if raw = strings.TrimSpace(raw); raw == "" {
 			continue
@@ -55,17 +55,8 @@ func (f edgeFlags) options() (caddyconfig.Options, error) {
 		}
 		opts.TrustedProxies = append(opts.TrustedProxies, prefix.String())
 	}
-	if (f.passthroughNames == "") != (f.passthroughUpstream == "") {
-		return opts, errors.New("-tls-passthrough-names and -tls-passthrough-upstream need each other")
-	}
-	if f.passthroughNames != "" {
-		if _, err := regexp.Compile(f.passthroughNames); err != nil {
-			return opts, fmt.Errorf("-tls-passthrough-names: %w", err)
-		}
-		if host, port, err := net.SplitHostPort(f.passthroughUpstream); err != nil || host == "" || port == "" {
-			return opts, fmt.Errorf("-tls-passthrough-upstream %q is not a host:port", f.passthroughUpstream)
-		}
-		opts.TLSPassthrough = &caddyconfig.TLSPassthrough{ServerNames: f.passthroughNames, Upstream: f.passthroughUpstream}
+	if f.streamCloseDelay < 0 {
+		return opts, errors.New("-stream-close-delay is negative")
 	}
 	return opts, nil
 }

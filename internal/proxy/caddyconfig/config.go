@@ -38,8 +38,6 @@ type logModule struct {
 type logFilter struct {
 	Filter string   `json:"filter"`
 	Names  []string `json:"names,omitempty"`
-	Regexp string   `json:"regexp,omitempty"`
-	Value  string   `json:"value,omitempty"`
 }
 
 type storage struct {
@@ -73,7 +71,6 @@ type server struct {
 	Listen                []string    `json:"listen"`
 	Protocols             []string    `json:"protocols"`
 	AutomaticHTTPS        autoHTTPS   `json:"automatic_https"`
-	ListenerWrappers      []wrapper   `json:"listener_wrappers,omitempty"`
 	TrustedProxies        *ipRanges   `json:"trusted_proxies,omitempty"`
 	TrustedProxiesStrict  int         `json:"trusted_proxies_strict,omitempty"`
 	StrictSNIHost         bool        `json:"strict_sni_host,omitempty"`
@@ -85,36 +82,6 @@ type server struct {
 type ipRanges struct {
 	Source string   `json:"source"`
 	Ranges []string `json:"ranges"`
-}
-
-// wrapper is the layer4 or the tls listener wrapper; only layer4 has routes.
-type wrapper struct {
-	Wrapper string    `json:"wrapper"`
-	Routes  []l4Route `json:"routes,omitempty"`
-}
-
-type l4Route struct {
-	Match  []l4Matcher `json:"match"`
-	Handle []l4Proxy   `json:"handle"`
-}
-
-type l4Matcher struct {
-	TLS *helloMatcher `json:"tls,omitempty"`
-	Not []l4Matcher   `json:"not,omitempty"`
-}
-
-type helloMatcher struct {
-	SNIRegexp *regexpMatcher `json:"sni_regexp,omitempty"`
-	ALPN      []string       `json:"alpn,omitempty"`
-}
-
-type l4Proxy struct {
-	Handler   string       `json:"handler"`
-	Upstreams []l4Upstream `json:"upstreams"`
-}
-
-type l4Upstream struct {
-	Dial []string `json:"dial"`
 }
 
 type serverLogs struct {
@@ -143,6 +110,12 @@ type matcher struct {
 	Host         []string                 `json:"host,omitempty"`
 	HeaderRegexp map[string]regexpMatcher `json:"header_regexp,omitempty"`
 	PathRegexp   *regexpMatcher           `json:"path_regexp,omitempty"`
+	RemoteIP     *remoteIP                `json:"remote_ip,omitempty"`
+	Not          []matcher                `json:"not,omitempty"`
+}
+
+type remoteIP struct {
+	Ranges []string `json:"ranges"`
 }
 
 type regexpMatcher struct {
@@ -158,8 +131,9 @@ type handler struct {
 	Routes []route `json:"routes,omitempty"`
 
 	StatusCode int                 `json:"status_code,omitempty"`
-	Headers    map[string][]string `json:"headers,omitempty"`
+	Headers    any                 `json:"headers,omitempty"` // map[string][]string, or *proxyHeaders
 
+	Request  *headerOps       `json:"request,omitempty"`
 	Response *responseHeaders `json:"response,omitempty"`
 
 	Upstreams     []upstream     `json:"upstreams,omitempty"`
@@ -167,7 +141,16 @@ type handler struct {
 	HealthChecks  *healthChecks  `json:"health_checks,omitempty"`
 	Transport     *transport     `json:"transport,omitempty"`
 
-	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
+	StreamCloseDelay string        `json:"stream_close_delay,omitempty"`
+}
+
+type headerOps struct {
+	Set    map[string][]string `json:"set,omitempty"`
+	Delete []string            `json:"delete,omitempty"`
+}
+
+type proxyHeaders struct {
+	Request headerOps `json:"request"`
 }
 
 type responseHeaders struct {
@@ -177,7 +160,8 @@ type responseHeaders struct {
 }
 
 type responseMatcher struct {
-	Headers map[string][]string `json:"headers"`
+	StatusCode []int               `json:"status_code"`
+	Headers    map[string][]string `json:"headers"`
 }
 
 type upstream struct {

@@ -290,6 +290,14 @@ avoid the interruption, annotate those three objects with
 controller still removes the Role and RoleBinding when they are no longer
 needed.
 
+## Client address
+
+Backends get the client's address in `X-Forwarded-For` and `X-Real-IP`, and the
+scheme and host it used in `X-Forwarded-Proto` and `X-Forwarded-Host`. The proxy
+replaces whatever the client sent in these headers, and drops its `Forwarded`,
+`X-Forwarded-Port`, `True-Client-IP` and `CF-Connecting-IP`. Proxies of your own
+in front of Node LB can be [trusted](#trusted-proxies) instead.
+
 ## Proxy-wide settings
 
 These are flags of the proxy, set on the `node-lb-proxy` DaemonSet. They apply
@@ -297,13 +305,12 @@ to every Gateway in every group.
 
 ### Trusted proxies
 
-The proxy replaces the `X-Forwarded-*` headers a client sends. When another
-proxy of yours sits in front, name its addresses, and its headers are kept:
-
     -trusted-proxies=192.0.2.10,2001:db8::/64
 
-The client address is then the last address in `X-Forwarded-For` that is not a
-trusted proxy. CrowdSec and the access log use it too.
+Requests from these addresses keep the headers above. `X-Real-IP`, CrowdSec and
+the access log then use the last address in `X-Forwarded-For` that is not a
+trusted proxy. Trust only proxies that replace or extend `X-Forwarded-For`
+themselves, and that drop the other headers.
 
 ### Default response headers
 
@@ -312,21 +319,20 @@ trusted proxy. CrowdSec and the access log use it too.
 
 Each header is added to the responses of HTTPS listeners, including errors,
 when the response does not have it. A header the backend sends always wins.
+`304 Not Modified` responses are left alone, because their headers would replace
+those the client has stored.
 
-### Non-HTTP clients on an HTTPS port
+Use this only for headers that are right for every application. `X-Frame-Options`
+and `Content-Security-Policy` are not: they break applications that are embedded
+or load from elsewhere, and a backend that leaves them out may do so on purpose.
 
-    -tls-passthrough-names=^[a-z]+-[0-9]+\.dev\.example\.com$
-    -tls-passthrough-upstream=devices.infra.svc.cluster.local:8443
-
-A TLS connection whose server name matches the expression, from a client that
-offers neither `h2` nor `http/1.1` in ALPN, is passed to the upstream still
-encrypted. The upstream ends the TLS and needs the certificate. All other
-connections are served as HTTPS. Some HTTP clients offer no ALPN, so match only
-names where this is right, and have the upstream serve HTTP as well if needed.
-CrowdSec does not see these connections.
-
-## Long connections
+### Long connections
 
 A change to a route, certificate or backend reloads the proxy's config.
-Responses in progress finish, and WebSockets stay open for an hour after the
-reload before they are closed. Restarting a proxy pod closes them.
+Responses in progress finish. WebSockets and other upgraded connections stay
+open for `-stream-close-delay`, 5 minutes by default, and are then closed;
+clients reconnect. At `0` they are closed at once.
+
+Each reload keeps its old config in memory as long as such a connection uses it.
+With CrowdSec and 20,000 decisions that is about 6 MiB per reload, so raise the
+delay only where configs change rarely. Restarting a proxy pod closes them all.

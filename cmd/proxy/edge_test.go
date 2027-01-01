@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 )
@@ -18,18 +19,15 @@ func TestEdgeFlags(t *testing.T) {
 	}{
 		{name: "nothing by default"},
 		{name: "all set",
-			flags:   edgeFlags{trustedProxies: "192.0.2.1, 2001:db8::/64 ,", passthroughNames: `^a-\d+$`, passthroughUpstream: "devices.edge:8443"},
+			flags:   edgeFlags{trustedProxies: "192.0.2.1, 2001:db8::/64 ,", streamCloseDelay: time.Minute},
 			headers: []string{"x-content-type-options: nosniff", "Strict-Transport-Security: max-age=1; preload"},
 			want: caddyconfig.Options{
-				TrustedProxies:  []string{"192.0.2.1/32", "2001:db8::/64"},
-				ResponseHeaders: map[string]string{"X-Content-Type-Options": "nosniff", "Strict-Transport-Security": "max-age=1; preload"},
-				TLSPassthrough:  &caddyconfig.TLSPassthrough{ServerNames: `^a-\d+$`, Upstream: "devices.edge:8443"},
+				TrustedProxies:   []string{"192.0.2.1/32", "2001:db8::/64"},
+				ResponseHeaders:  map[string]string{"X-Content-Type-Options": "nosniff", "Strict-Transport-Security": "max-age=1; preload"},
+				StreamCloseDelay: time.Minute,
 			}},
 		{name: "proxy that is no address", flags: edgeFlags{trustedProxies: "zinc"}, err: "-trusted-proxies"},
-		{name: "names without an upstream", flags: edgeFlags{passthroughNames: "a"}, err: "need each other"},
-		{name: "upstream without names", flags: edgeFlags{passthroughUpstream: "a:1"}, err: "need each other"},
-		{name: "broken expression", flags: edgeFlags{passthroughNames: "(", passthroughUpstream: "a:1"}, err: "-tls-passthrough-names"},
-		{name: "upstream without a port", flags: edgeFlags{passthroughNames: "a", passthroughUpstream: "a"}, err: "host:port"},
+		{name: "negative delay", flags: edgeFlags{streamCloseDelay: -1}, err: "-stream-close-delay"},
 		{name: "header without a value", headers: []string{"X-A"}, err: "Name: value"},
 		{name: "header name with a space", headers: []string{"X A: b"}, err: "Name: value"},
 		{name: "header with a Caddy placeholder", headers: []string{"X-A: {env.SECRET}"}, err: "not allowed"},

@@ -23,9 +23,7 @@
               ]
             },
             "request\u003euri": {
-              "filter": "regexp",
-              "regexp": "(?i)([?\u0026](?:code|[^=\u0026]*(?:key|token|secret|password|passwd|pwd|pass|auth|authorization|signature|sig|credentials?|session|jwt|ticket)(?:_hint)?(?:\\[[^=\u0026]*\\]|%5b[^=\u0026]*)?)=)[^\u0026]*",
-              "value": "${1}REDACTED"
+              "filter": "secret_query"
             },
             "resp_headers": {
               "filter": "header_allow_list",
@@ -54,9 +52,7 @@
               ]
             },
             "request\u003euri": {
-              "filter": "regexp",
-              "regexp": "(?i)([?\u0026](?:code|[^=\u0026]*(?:key|token|secret|password|passwd|pwd|pass|auth|authorization|signature|sig|credentials?|session|jwt|ticket)(?:_hint)?(?:\\[[^=\u0026]*\\]|%5b[^=\u0026]*)?)=)[^\u0026]*",
-              "value": "${1}REDACTED"
+              "filter": "secret_query"
             },
             "resp_headers": {
               "filter": "header_allow_list",
@@ -96,6 +92,21 @@
             {
               "handle": [
                 {
+                  "handler": "headers",
+                  "request": {
+                    "delete": [
+                      "Forwarded",
+                      "X-Forwarded-Port",
+                      "True-Client-IP",
+                      "CF-Connecting-IP"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -109,6 +120,15 @@
                       "handle": [
                         {
                           "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Real-Ip": [
+                                  "{http.vars.client_ip}"
+                                ]
+                              }
+                            }
+                          },
                           "upstreams": [
                             {
                               "dial": "10.0.0.1:8080"
@@ -142,8 +162,7 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          },
-                          "stream_close_delay": "1h0m0s"
+                          }
                         }
                       ],
                       "terminal": true

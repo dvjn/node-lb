@@ -40,8 +40,7 @@ func main() {
 	var edge edgeFlags
 	flag.StringVar(&edge.trustedProxies, "trusted-proxies", "", "comma-separated addresses or CIDRs whose X-Forwarded-* headers are believed")
 	flag.Func("default-response-header", "a 'Name: value' header added to HTTPS responses that lack it; repeat it for more headers", edge.addHeader)
-	flag.StringVar(&edge.passthroughNames, "tls-passthrough-names", "", "regular expression of TLS server names to pass through to -tls-passthrough-upstream when the client offers no HTTP protocol")
-	flag.StringVar(&edge.passthroughUpstream, "tls-passthrough-upstream", "", "host:port that gets the connections -tls-passthrough-names matches")
+	flag.DurationVar(&edge.streamCloseDelay, "stream-close-delay", 5*time.Minute, "how long WebSockets and other upgraded connections stay open after a config reload; each reload keeps its old config in memory as long")
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))

@@ -12,7 +12,4 @@ import (
 	_ "github.com/hslatman/caddy-crowdsec-bouncer/crowdsec"
 	_ "github.com/hslatman/caddy-crowdsec-bouncer/http"
 	_ "github.com/hslatman/caddy-crowdsec-bouncer/layer4"
-	_ "github.com/mholt/caddy-l4/layer4"
-	_ "github.com/mholt/caddy-l4/modules/l4proxy"
-	_ "github.com/mholt/caddy-l4/modules/l4tls"
 )

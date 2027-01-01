@@ -23,8 +23,9 @@ Caddy's access log format. The proxy's own logs go to standard error.
   `Www-Authenticate`. No other header is logged, because any of them can hold
   a secret.
 - In `request.uri`, the values of query parameters whose names say they hold
-  a secret, such as `api_key`, `access_token`, `code` and `X-Amz-Signature`,
-  are logged as `REDACTED`. Secrets in the path, such as share links, are
+  a secret, such as `api_key`, `session_id`, `code` and `X-Amz-Signature`,
+  are logged as `REDACTED`. So are values that are themselves an address with
+  such a parameter. Secrets in the path, such as share links, are
   logged as they are.
 - The same rules apply to the requests in the proxy's own logs.
 
