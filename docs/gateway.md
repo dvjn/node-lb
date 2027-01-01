@@ -219,7 +219,9 @@ clients that CrowdSec bans on chosen groups. See
   this class, with `Accepted` and `ResolvedRefs`. Entries of other controllers
   are kept.
 
-A route with `Accepted=True` on a parent is served by that Gateway.
+A route with `Accepted=True` on a parent is served by that Gateway. When an
+object's [settings](configuration.md#traffic-settings) hold a value that cannot
+be used, the message of its `Accepted` condition says which.
 
 ## external-dns
 

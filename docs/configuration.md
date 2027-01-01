@@ -123,6 +123,30 @@ Then select that class on the Service:
 
 `spec.loadBalancerClass` is immutable.
 
+## Traffic settings
+
+How the proxy runs and what it trusts is set with [flags](#flags), for every
+Gateway at once: trusted proxies, WebSocket delay and CrowdSec. No Gateway or
+route can change those.
+
+How traffic is served is set with annotations, from the top down. The
+GatewayClass sets the default, a Gateway can change it for its listeners, and an
+HTTPRoute for its own requests:
+
+| Annotation | GatewayClass | Gateway | HTTPRoute | Without it |
+| --- | --- | --- | --- | --- |
+| [`node-lb.dvjn.dev/access-log-query`](crowdsec.md#choose-what-is-logged) | yes | yes | yes | `"false"` |
+| [`node-lb.dvjn.dev/access-log-headers`](crowdsec.md#choose-what-is-logged) | yes | yes | yes | `User-Agent,Content-Type,Content-Length,Www-Authenticate` |
+
+- Each annotation replaces the value from above. Lists are not merged.
+- Changes apply without a restart.
+- A value that cannot be used is ignored, so the one from above stays. The
+  object's `Accepted` condition stays `True` and names it in its message.
+- Where Gateways share a port, each one's settings apply to its own hostnames.
+
+`spec.parametersRef` is not supported; it is where these settings would move if
+they outgrow annotations.
+
 ## Flags
 
 The controller takes:

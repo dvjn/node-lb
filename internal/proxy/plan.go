@@ -55,6 +55,8 @@ type Host struct {
 	Hostname string
 	// Certificate is set on every host of an HTTPS server.
 	Certificate *Certificate
+	// AccessLog is for requests no route matches; nil is the default.
+	AccessLog *AccessLog
 	// Routes are in precedence order; a request no route matches gets 404.
 	Routes []Route
 }
@@ -70,9 +72,11 @@ type Route struct {
 	Hostname string
 	Match    Match
 	Action   Action
-	Source   Source
-	Rule     int
-	MatchIdx int
+	// AccessLog is nil for the default.
+	AccessLog *AccessLog
+	Source    Source
+	Rule      int
+	MatchIdx  int
 }
 
 type Match struct {

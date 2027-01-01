@@ -408,7 +408,7 @@ func TestRenderLogsEveryRequest(t *testing.T) {
 		if err := json.Unmarshal(raw, &cfg); err != nil {
 			t.Fatal(err)
 		}
-		encoder, err := json.Marshal(withoutSecrets())
+		encoder, err := json.Marshal(logEncoder(proxy.DefaultAccessLog()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -641,5 +641,34 @@ func TestRenderRefusesAServerItCannotServe(t *testing.T) {
 		if _, err := Render(plan, ports, Options{DataDir: "/data"}); err == nil {
 			t.Errorf("%s: rendered without error", name)
 		}
+	}
+}
+
+// Invariant: a setting gets one log, however many routes and servers use it.
+func TestRenderSharesAccessLogs(t *testing.T) {
+	verbose, same := &proxy.AccessLog{Query: true}, &proxy.AccessLog{Query: true}
+	defaults := proxy.DefaultAccessLog()
+	routes := func(log *proxy.AccessLog) []proxy.Route {
+		return []proxy.Route{{Action: proxy.Action{Respond: 500}, AccessLog: log}, {Action: proxy.Action{Respond: 500}}}
+	}
+	plan := proxy.Plan{Groups: []proxy.Group{{Name: "a", Servers: []proxy.Server{
+		{Port: 80, Protocol: proxy.HTTP, Hosts: []proxy.Host{{Hostname: "a.example", Routes: routes(verbose)}, {Hostname: "b.example", AccessLog: same, Routes: routes(&defaults)}}},
+		{Port: 81, Protocol: proxy.HTTP, Hosts: []proxy.Host{{Routes: routes(same)}}},
+	}}}}
+	raw, err := Render(plan, proxy.PortMap{"a": {80: 1080, 81: 1081}}, Options{DataDir: "/data"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Logging struct {
+			Logs map[string]struct{ Include, Exclude []string }
+		}
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	custom := []string{"http.log.access.a:80.custom1", "http.log.access.a:81.custom1"}
+	if logs := cfg.Logging.Logs; len(logs) != 3 || !slices.Equal(logs["access-custom1"].Include, custom) || !slices.Equal(logs["access"].Exclude, custom) {
+		t.Errorf("logs = %+v, want one custom log for %v", logs, custom)
 	}
 }

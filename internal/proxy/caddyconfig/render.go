@@ -61,15 +61,7 @@ const AppSecMaxBodyBytes = 1 << 20
 // port, so routes and certificates never cross groups.
 func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) {
 	cfg := config{
-		Admin: admin{Disabled: true, Config: adminConfig{Persist: false}},
-		Logging: logging{Logs: map[string]logConfig{
-			"default": {Encoder: withoutSecrets(), Exclude: []string{AccessLogger}},
-			"access": {
-				Writer:  &logModule{Output: "stdout"},
-				Encoder: withoutSecrets(),
-				Include: []string{AccessLogger},
-			},
-		}},
+		Admin:   admin{Disabled: true, Config: adminConfig{Persist: false}},
 		Storage: storage{Module: "file_system", Root: opts.DataDir},
 		Apps: apps{
 			HTTP: httpApp{GracePeriod: GracePeriod.String(), Servers: map[string]*server{}},
@@ -94,6 +86,7 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 		cfg.Apps.CrowdSec = app
 	}
 
+	logs := newAccessLogs()
 	var pems []pemCertificate
 	listening := map[int32]string{}
 	for _, group := range plan.Groups {
@@ -107,7 +100,7 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 				return nil, fmt.Errorf("internal port %d is assigned to both %s and %s", internal, other, name)
 			}
 			listening[internal] = name
-			srv, err := renderServer(planned, internal, opts.StreamCloseDelay)
+			srv, err := renderServer(name, planned, internal, opts.StreamCloseDelay, logs)
 			if err != nil {
 				return nil, fmt.Errorf("server %s: %w", name, err)
 			}
@@ -132,6 +125,8 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 			}
 		}
 	}
+	cfg.Logging.Logs = logs.logs
+	cfg.Logging.Logs["default"] = logConfig{Encoder: logEncoder(proxy.DefaultAccessLog()), Exclude: []string{AccessLogger}}
 	if len(pems) > 0 {
 		slices.SortFunc(pems, func(a, b pemCertificate) int { return cmp.Compare(a.Tags[0], b.Tags[0]) })
 		cfg.Apps.TLS.Certificates = &certificates{LoadPEM: pems}
@@ -169,7 +164,7 @@ func UnservedProtectedGroups(plan proxy.Plan, ports proxy.PortMap, cs *CrowdSec)
 	return unserved
 }
 
-func renderServer(planned proxy.Server, internal int32, streamCloseDelay time.Duration) (*server, error) {
+func renderServer(name string, planned proxy.Server, internal int32, streamCloseDelay time.Duration, logs *accessLogs) (*server, error) {
 	srv := &server{
 		Listen:         []string{fmt.Sprintf(":%d", internal)},
 		Protocols:      []string{"h1"},
@@ -192,10 +187,18 @@ func renderServer(planned proxy.Server, internal int32, streamCloseDelay time.Du
 		return nil, fmt.Errorf("protocol %q is not supported", planned.Protocol)
 	}
 	for _, host := range planned.Hosts {
-		group := route{
-			Handle:   []handler{{Handler: "subroute", Routes: append(hostRoutes(host, planned, streamCloseDelay), notFound())}},
-			Terminal: true,
+		logger := logs.logger(name, host.AccessLog)
+		group := route{Terminal: true}
+		if logger != name {
+			group.Handle = append(group.Handle, logAs(logger))
 		}
+		routes := hostRoutes(host, planned, streamCloseDelay)
+		for i, r := range host.Routes {
+			if own := logs.logger(name, r.AccessLog); own != logger {
+				routes[i].Handle = append([]handler{logAs(own)}, routes[i].Handle...)
+			}
+		}
+		group.Handle = append(group.Handle, handler{Handler: "subroute", Routes: append(routes, notFound())})
 		if host.Hostname != "" {
 			group.Match = []matcher{hostMatcher(host.Hostname)}
 		}

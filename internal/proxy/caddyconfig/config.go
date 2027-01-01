@@ -124,8 +124,8 @@ type regexpMatcher struct {
 	Pattern string `json:"pattern"`
 }
 
-// handler holds the fields of the subroute, static_response, headers and
-// reverse_proxy handlers; each renders only its own. The crowdsec and
+// handler holds the fields of the subroute, static_response, headers, vars
+// and reverse_proxy handlers; each renders only its own. The crowdsec and
 // appsec handlers have no fields.
 type handler struct {
 	Handler string `json:"handler"`
@@ -143,6 +143,8 @@ type handler struct {
 	Transport     *transport     `json:"transport,omitempty"`
 
 	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
+
+	AccessLoggerNames []string `json:"access_logger_names,omitempty"`
 }
 
 type headerOps struct {

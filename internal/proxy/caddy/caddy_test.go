@@ -86,6 +86,8 @@ type fixture struct {
 	ports     map[string]int32
 	crowdsec  *caddyconfig.CrowdSec
 	edge      caddyconfig.Options
+	// adjust, when set, changes what the cluster holds.
+	adjust func(*gatewayapi.Snapshot)
 }
 
 // newFixture isolates Caddy's home and starts two upstreams that echo their
@@ -218,7 +220,7 @@ func (f *fixture) render(dataDir string) []byte {
 	for _, s := range f.secrets {
 		secrets = append(secrets, s)
 	}
-	m := gatewayapi.Resolve(gatewayapi.Snapshot{
+	snapshot := gatewayapi.Snapshot{
 		GatewayClasses: []gatewayv1.GatewayClass{{ObjectMeta: metav1.ObjectMeta{Name: "node-lb"},
 			Spec: gatewayv1.GatewayClassSpec{ControllerName: gatewayapi.DefaultControllerName}}},
 		Gateways: []gatewayv1.Gateway{
@@ -245,7 +247,11 @@ func (f *fixture) render(dataDir string) []byte {
 		Services:       services,
 		EndpointSlices: slices,
 		Secrets:        secrets,
-	}, gatewayapi.Options{ControllerName: gatewayapi.DefaultControllerName})
+	}
+	if f.adjust != nil {
+		f.adjust(&snapshot)
+	}
+	m := gatewayapi.Resolve(snapshot, gatewayapi.Options{ControllerName: gatewayapi.DefaultControllerName})
 	ports := proxy.PortMap{
 		"default":  {80: f.ports["a-http"], 443: f.ports["a-https"]},
 		"internal": {80: f.ports["b-http"], 443: f.ports["b-https"]},
