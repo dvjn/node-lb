@@ -130,8 +130,8 @@ type handler struct {
 
 	Routes []route `json:"routes,omitempty"`
 
-	StatusCode int                 `json:"status_code,omitempty"`
-	Headers    any                 `json:"headers,omitempty"` // map[string][]string, or *proxyHeaders
+	StatusCode int `json:"status_code,omitempty"`
+	Headers    any `json:"headers,omitempty"` // map[string][]string, or *proxyHeaders
 
 	Request  *headerOps       `json:"request,omitempty"`
 	Response *responseHeaders `json:"response,omitempty"`
@@ -141,7 +141,7 @@ type handler struct {
 	HealthChecks  *healthChecks  `json:"health_checks,omitempty"`
 	Transport     *transport     `json:"transport,omitempty"`
 
-	StreamCloseDelay string        `json:"stream_close_delay,omitempty"`
+	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
 }
 
 type headerOps struct {
