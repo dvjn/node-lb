@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 )
@@ -16,12 +17,14 @@ func TestEdgeFlags(t *testing.T) {
 		err   string
 	}{
 		{name: "nothing by default"},
-		{name: "address and range",
-			flags: edgeFlags{trustedProxies: "192.0.2.1, 2001:db8::/64 ,"},
+		{name: "all set",
+			flags: edgeFlags{trustedProxies: "192.0.2.1, 2001:db8::/64 ,", streamCloseDelay: time.Minute},
 			want: caddyconfig.Options{
-				TrustedProxies: []string{"192.0.2.1/32", "2001:db8::/64"},
+				TrustedProxies:   []string{"192.0.2.1/32", "2001:db8::/64"},
+				StreamCloseDelay: time.Minute,
 			}},
 		{name: "proxy that is no address", flags: edgeFlags{trustedProxies: "zinc"}, err: "-trusted-proxies"},
+		{name: "negative delay", flags: edgeFlags{streamCloseDelay: -1}, err: "-stream-close-delay"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := tc.flags.options()
