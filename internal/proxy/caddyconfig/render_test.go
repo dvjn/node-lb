@@ -252,7 +252,8 @@ func TestRenderGolden(t *testing.T) {
 	t.Run("edge", func(t *testing.T) {
 		m, ports := scenario(t, scenarios["http-https-redirect"])
 		got, err := Render(m, ports, Options{DataDir: "/var/lib/node-lb-proxy",
-			TrustedProxies: []string{"192.0.2.1/32"}})
+			TrustedProxies:   []string{"192.0.2.1/32"},
+			StreamCloseDelay: time.Minute})
 		if err != nil {
 			t.Fatal(err)
 		}

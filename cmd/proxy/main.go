@@ -39,6 +39,7 @@ func main() {
 	flag.StringVar(&bouncer.apiKeyFile, "crowdsec-api-key-file", "", "file holding the CrowdSec bouncer API key; without it the key is read from $"+crowdSecAPIKeyEnv)
 	var edge edgeFlags
 	flag.StringVar(&edge.trustedProxies, "trusted-proxies", "", "comma-separated addresses or CIDRs whose X-Forwarded-* headers are believed")
+	flag.DurationVar(&edge.streamCloseDelay, "stream-close-delay", 5*time.Minute, "how long WebSockets and other upgraded connections stay open after a config reload; each reload keeps its old config in memory as long")
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))

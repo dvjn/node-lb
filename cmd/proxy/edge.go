@@ -1,20 +1,23 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 )
 
 // edgeFlags are the flags that change how every Gateway is served.
 type edgeFlags struct {
-	trustedProxies string
+	trustedProxies   string
+	streamCloseDelay time.Duration
 }
 
 func (f edgeFlags) options() (caddyconfig.Options, error) {
-	var opts caddyconfig.Options
+	opts := caddyconfig.Options{StreamCloseDelay: f.streamCloseDelay}
 	for raw := range strings.SplitSeq(f.trustedProxies, ",") {
 		if raw = strings.TrimSpace(raw); raw == "" {
 			continue
@@ -27,6 +30,9 @@ func (f edgeFlags) options() (caddyconfig.Options, error) {
 			return opts, fmt.Errorf("-trusted-proxies: %q is not an address or CIDR", raw)
 		}
 		opts.TrustedProxies = append(opts.TrustedProxies, prefix.String())
+	}
+	if f.streamCloseDelay < 0 {
+		return opts, errors.New("-stream-close-delay is negative")
 	}
 	return opts, nil
 }

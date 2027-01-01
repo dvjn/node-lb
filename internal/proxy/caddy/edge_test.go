@@ -1,17 +1,23 @@
 package caddy
 
 import (
+	"bufio"
+	"crypto/tls"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dvjn/node-lb/internal/proxy/caddyconfig"
 )
 
-// startEdge serves handler behind same.example.
-func startEdge(t *testing.T, edge caddyconfig.Options, handler http.HandlerFunc) *fixture {
+// startEdge serves handler behind a.example and returns a function that
+// reloads Caddy with another config.
+func startEdge(t *testing.T, edge caddyconfig.Options, handler http.HandlerFunc) (f *fixture, reload func()) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("starts the embedded Caddy")
@@ -27,10 +33,22 @@ func startEdge(t *testing.T, edge caddyconfig.Options, handler http.HandlerFunc)
 			t.Errorf("stop: %v", err)
 		}
 	})
-	if err := c.Load(f.render(dataDir)); err != nil {
-		t.Fatalf("load: %v", err)
+	serial := int64(100)
+	reload = func() {
+		t.Helper()
+		serial++
+		f.setCertificate("c-tls", "c.example", serial)
+		if err := c.Load(f.render(dataDir)); err != nil {
+			t.Fatalf("load: %v", err)
+		}
 	}
-	return f
+	reload()
+	return f, reload
+}
+
+func httpsClient(sni string, http2 bool) *http.Client {
+	return &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: http2, DisableKeepAlives: !http2,
+		TLSClientConfig: &tls.Config{ServerName: sni, InsecureSkipVerify: true}}}
 }
 
 // Invariant: a backend learns the client's address from nobody but the peer
@@ -48,7 +66,7 @@ func TestClientAddressHeaders(t *testing.T) {
 		{[]string{"127.0.0.1/32"}, map[string]string{"X-Forwarded-For": "198.51.100.7, 127.0.0.1", "X-Real-Ip": "198.51.100.7",
 			"Forwarded": "for=203.0.113.9", "X-Forwarded-Port": "1", "True-Client-Ip": "203.0.113.9", "Cf-Connecting-Ip": "203.0.113.9"}},
 	} {
-		f := startEdge(t, caddyconfig.Options{TrustedProxies: tc.trusted},
+		f, _ := startEdge(t, caddyconfig.Options{TrustedProxies: tc.trusted},
 			func(w http.ResponseWriter, r *http.Request) {
 				for name := range sent {
 					w.Header()["Got-"+name] = r.Header.Values(name)
@@ -69,5 +87,72 @@ func TestClientAddressHeaders(t *testing.T) {
 				t.Errorf("trusting %v: backend got %s %q, want %q", tc.trusted, name, got, tc.want[name])
 			}
 		}
+	}
+}
+
+// Invariant: a reload cuts neither an upgraded connection nor a response that
+// is still being sent once the grace period ends.
+func TestReloadKeepsOpenStreams(t *testing.T) {
+	const outlive = 12 * time.Second
+	release := make(chan struct{})
+	f, reload := startEdge(t, caddyconfig.Options{StreamCloseDelay: time.Minute}, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "" {
+			io.WriteString(w, "first\n")
+			w.(http.Flusher).Flush()
+			<-release
+			io.WriteString(w, "last\n")
+			return
+		}
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+		rw.Flush()
+		io.Copy(conn, rw)
+	})
+
+	streams := map[string]*bufio.Reader{}
+	for name, http2 := range map[string]bool{"HTTP/1.1": false, "HTTP/2.0": true} {
+		req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/", f.ports["a-https"]), nil)
+		req.Host = "a.example"
+		resp, err := httpsClient("a.example", http2).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.Proto != name {
+			t.Fatalf("served over %s, want %s", resp.Proto, name)
+		}
+		streams[name] = bufio.NewReader(resp.Body)
+		if line, err := streams[name].ReadString('\n'); line != "first\n" {
+			t.Fatalf("%s: %q %v", name, line, err)
+		}
+	}
+	ws, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", f.ports["a-http"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	io.WriteString(ws, "GET / HTTP/1.1\r\nHost: same.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+	socket := bufio.NewReader(ws)
+	resp, err := http.ReadResponse(socket, nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("upgrade: %v %v", resp, err)
+	}
+
+	reload()
+	time.Sleep(outlive)
+	close(release)
+	for name, stream := range streams {
+		if line, err := stream.ReadString('\n'); line != "last\n" {
+			t.Errorf("%s response cut by a reload: %q %v", name, line, err)
+		}
+	}
+	ws.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(ws, "ping\n")
+	if line, err := socket.ReadString('\n'); line != "ping\n" {
+		t.Errorf("upgraded connection cut by a reload: %q %v", line, err)
 	}
 }

@@ -141,6 +141,8 @@ type handler struct {
 	LoadBalancing *loadBalancing `json:"load_balancing,omitempty"`
 	HealthChecks  *healthChecks  `json:"health_checks,omitempty"`
 	Transport     *transport     `json:"transport,omitempty"`
+
+	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
 }
 
 type headerOps struct {

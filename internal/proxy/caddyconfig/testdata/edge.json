@@ -200,7 +200,8 @@
                             "keep_alive": {
                               "idle_timeout": "5s"
                             }
-                          }
+                          },
+                          "stream_close_delay": "1m0s"
                         }
                       ],
                       "terminal": true

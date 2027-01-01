@@ -29,6 +29,10 @@ type Options struct {
 	// TrustedProxies are the address ranges whose X-Forwarded-* headers are
 	// believed. Everyone else's are replaced.
 	TrustedProxies []string
+	// StreamCloseDelay is how long connections such as WebSockets stay open
+	// after a reload replaced the config they started under, and with them
+	// that config. At zero every change to any route or backend cuts them.
+	StreamCloseDelay time.Duration
 }
 
 // CrowdSec runs a CrowdSec bouncer in front of every route of Groups. It
@@ -103,7 +107,7 @@ func Render(plan proxy.Plan, ports proxy.PortMap, opts Options) ([]byte, error) 
 				return nil, fmt.Errorf("internal port %d is assigned to both %s and %s", internal, other, name)
 			}
 			listening[internal] = name
-			srv, err := renderServer(planned, internal)
+			srv, err := renderServer(planned, internal, opts.StreamCloseDelay)
 			if err != nil {
 				return nil, fmt.Errorf("server %s: %w", name, err)
 			}
@@ -165,7 +169,7 @@ func UnservedProtectedGroups(plan proxy.Plan, ports proxy.PortMap, cs *CrowdSec)
 	return unserved
 }
 
-func renderServer(planned proxy.Server, internal int32) (*server, error) {
+func renderServer(planned proxy.Server, internal int32, streamCloseDelay time.Duration) (*server, error) {
 	srv := &server{
 		Listen:         []string{fmt.Sprintf(":%d", internal)},
 		Protocols:      []string{"h1"},
@@ -189,7 +193,7 @@ func renderServer(planned proxy.Server, internal int32) (*server, error) {
 	}
 	for _, host := range planned.Hosts {
 		group := route{
-			Handle:   []handler{{Handler: "subroute", Routes: append(hostRoutes(host, planned), notFound())}},
+			Handle:   []handler{{Handler: "subroute", Routes: append(hostRoutes(host, planned, streamCloseDelay), notFound())}},
 			Terminal: true,
 		}
 		if host.Hostname != "" {
@@ -201,10 +205,10 @@ func renderServer(planned proxy.Server, internal int32) (*server, error) {
 	return srv, nil
 }
 
-func hostRoutes(host proxy.Host, planned proxy.Server) []route {
+func hostRoutes(host proxy.Host, planned proxy.Server, streamCloseDelay time.Duration) []route {
 	var routes []route
 	for _, r := range host.Routes {
-		rendered := route{Handle: []handler{actionHandler(r.Action, planned)}, Terminal: true}
+		rendered := route{Handle: []handler{actionHandler(r.Action, planned, streamCloseDelay)}, Terminal: true}
 		if m, ok := routeMatcher(r); ok {
 			rendered.Match = []matcher{m}
 		}
@@ -238,7 +242,7 @@ func routeMatcher(r proxy.Route) (matcher, bool) {
 	return m, m.Host != nil || m.HeaderRegexp != nil || m.PathRegexp != nil
 }
 
-func actionHandler(action proxy.Action, planned proxy.Server) handler {
+func actionHandler(action proxy.Action, planned proxy.Server, streamCloseDelay time.Duration) handler {
 	switch {
 	case action.Redirect != nil:
 		return handler{Handler: "static_response", StatusCode: action.Redirect.StatusCode,
@@ -253,6 +257,9 @@ func actionHandler(action proxy.Action, planned proxy.Server) handler {
 		Transport:     &transport{Protocol: "http", KeepAlive: keepAlive{IdleTimeout: "5s"}},
 
 		Headers: &proxyHeaders{Request: headerOps{Set: map[string][]string{"X-Real-Ip": {"{http.vars.client_ip}"}}}},
+	}
+	if streamCloseDelay > 0 {
+		h.StreamCloseDelay = streamCloseDelay.String()
 	}
 	for _, u := range action.Proxy.Endpoints {
 		h.Upstreams = append(h.Upstreams, upstream{Dial: u.Addr.String()})

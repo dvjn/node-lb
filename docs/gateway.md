@@ -311,3 +311,14 @@ Requests from these addresses keep the headers above. `X-Real-IP`, CrowdSec and
 the access log then use the last address in `X-Forwarded-For` that is not a
 trusted proxy. Trust only proxies that replace or extend `X-Forwarded-For`
 themselves, and that drop the other headers.
+
+### Long connections
+
+A change to a route, certificate or backend reloads the proxy's config.
+Responses in progress finish. WebSockets and other upgraded connections stay
+open for `-stream-close-delay`, 5 minutes by default, and are then closed;
+clients reconnect. At `0` they are closed at once.
+
+Each reload keeps its old config in memory as long as such a connection uses it.
+With CrowdSec and 20,000 decisions that is about 6 MiB per reload, so raise the
+delay only where configs change rarely. Restarting a proxy pod closes them all.
