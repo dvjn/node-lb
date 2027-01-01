@@ -50,6 +50,12 @@ func overrideAccessLog(inherited *proxy.AccessLog, annotations map[string]string
 	return &log, strings.Join(ignored, "; ")
 }
 
+// refusedResponseHeaders describe one response's body, connection or client, so
+// a shared value would break it.
+var refusedResponseHeaders = []string{
+	"Connection", "Content-Encoding", "Content-Length", "Set-Cookie", "Trailer", "Transfer-Encoding", "Upgrade",
+}
+
 // overrideResponseHeaders returns the headers annotations set, or inherited
 // without any, and a message when it ignored them.
 func overrideResponseHeaders(inherited map[string]string, annotations map[string]string) (map[string]string, string) {
@@ -68,6 +74,8 @@ func overrideResponseHeaders(inherited map[string]string, annotations map[string
 		switch _, repeated := headers[name]; {
 		case !found || value == "" || !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value):
 			problem = "is not 'Name: value'"
+		case slices.Contains(refusedResponseHeaders, name):
+			problem = "sets a header that belongs to each response"
 		case strings.ContainsAny(value, "{}"):
 			problem = "holds { or }"
 		case repeated:

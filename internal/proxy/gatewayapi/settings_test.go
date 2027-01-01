@@ -126,11 +126,12 @@ func TestIgnoredSettingsAreReported(t *testing.T) {
 
 func TestResponseHeaderSettings(t *testing.T) {
 	inherited := map[string]string{"X-Class": "1"}
-	for name, tc := range map[string]struct {
+	type settings struct {
 		value   string
 		want    map[string]string
 		ignored string
-	}{
+	}
+	cases := map[string]settings{
 		"replaces the class's": {value: "strict-transport-security: max-age=1; preload\n\n  X-Content-Type-Options:nosniff  ",
 			want: map[string]string{"Strict-Transport-Security": "max-age=1; preload", "X-Content-Type-Options": "nosniff"}},
 		"empty adds none":       {value: "", want: map[string]string{}},
@@ -138,7 +139,11 @@ func TestResponseHeaderSettings(t *testing.T) {
 		"name with a space":     {value: "X A: b", want: inherited, ignored: "Name: value"},
 		"Caddy placeholder":     {value: "X-A: {env.SECRET}", want: inherited, ignored: "{ or }"},
 		"the same header twice": {value: "X-A: b\nx-a: c", want: inherited, ignored: "twice"},
-	} {
+	}
+	for _, name := range []string{"content-length", "TRANSFER-ENCODING", "Connection", "Content-Encoding", "Trailer", "Upgrade", "Set-Cookie"} {
+		cases["refuses "+name] = settings{value: "X-A: b\n" + name + ": 5", want: inherited, ignored: "belongs to each response"}
+	}
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			class, gw := ourClass(), gateway("apps", "web", "", 0, httpListener("http", 80, ""))
 			class.Annotations = map[string]string{ResponseHeadersAnnotation: "X-Class: 1"}

@@ -311,11 +311,16 @@ in front of Node LB can be [trusted](#trusted-proxies) instead.
           Strict-Transport-Security: max-age=31536000
           X-Content-Type-Options: nosniff
 
-Each header is added to responses of HTTPS listeners, including errors, when the
-response does not have it. A header the backend sends always wins. `304 Not
-Modified` responses are left alone, because their headers would replace those
-the client has stored. Requests CrowdSec refuses, and hostnames no listener
+Each header is added to responses of HTTPS listeners, including a backend's own
+errors, when the response does not have it. A header the backend sends always
+wins. `304 Not Modified` responses are left alone, because their headers would
+replace those the client has stored. Errors Node LB creates itself when it
+cannot reach a backend, requests CrowdSec refuses, and hostnames no listener
 serves, get none.
+
+`Connection`, `Content-Encoding`, `Content-Length`, `Set-Cookie`, `Trailer`,
+`Transfer-Encoding` and `Upgrade` belong to each response. A list with one of
+them is ignored as a whole.
 
 A Gateway with this annotation uses its own list instead of its class's; an empty
 one adds no headers. See [Traffic settings](configuration.md#traffic-settings).
